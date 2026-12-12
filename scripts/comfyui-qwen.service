@@ -53,8 +53,13 @@ EnvironmentFile=-/run/comfyui-fp16/qwen.env
 # Qwen-Image 2.1 WanVAE decode (the sampler finishes, VAE decode fails to grow).
 # Classic estimate-based offloading peaks at ~29 GB for full-bf16 1024^2 with
 # ~2.7 GB headroom and completes cleanly. See ADR-0024.
+# --disable-pinned-memory: kernel-crash mitigation (ADR-0035 2026-12-12 addendum).
+# ComfyUI otherwise pins up to ~113 GB of host RAM through the NVIDIA driver for
+# async weight offload; the Dec 11/12 panics hit corrupted LRU/free-list pointers
+# right as models loaded or swapped. Costs a little model-swap speed.
 ExecStart=/srv/ai/venvs/comfyui-qwen/bin/python /srv/ai/comfyui-qwen/main.py \
   --listen 0.0.0.0 --port 8190 \
+  --disable-pinned-memory \
   --disable-dynamic-vram \
   --extra-model-paths-config /srv/ai/scripts/comfyui-qwen-extra-paths.yaml \
   --output-directory /srv/ai/comfyui-qwen/output-qwen \
