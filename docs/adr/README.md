@@ -58,6 +58,7 @@ sessions) don't re-litigate settled choices or lose the reasoning behind them.
 | [0039](0039-github-actions-self-hosted-runner.md) | Ephemeral containerised GitHub Actions runner for bradrlaw/binit (E2E + a11y only) | Accepted |
 | [0040](0040-manual-os-updates-nvidia-hold.md) | Manual OS updates only, NVIDIA driver held, checked kernel upgrades | Accepted |
 | [0041](0041-comfyui-0.48-upgrade.md) | Main ComfyUI tree (open + secure) v0.30.1 → v0.48.2, new venv, fp16 H3 node ported + tracked | Accepted |
+| [0042](0042-qwen4-35b-a3b-evaluation.md) | Qwen4-35B-A3B evaluation: recommended `chat`-slot trial (not yet integrated) | Accepted |
 
 ## Template
 Copy [`template.md`](template.md) for new records.

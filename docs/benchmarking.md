@@ -2221,3 +2221,65 @@ config, llama-swap unloaded for the window (about 55 minutes), daily trio restor
 - Decode drops to about 8 tok/s during another slot's long prefill on either layout (no prefill/decode scheduler in b11819).
 - b11819 already defaults to `--cache-ram 8192` and `--cache-idle-slots`, so the host prompt cache is already on;
   we did not test a larger `--cache-ram`.
+
+## Qwen4-35B-A3B vs `chat`, `coding` and `flash` (2026-12-13)
+
+Qwen4-35B-A3B (arch `qwen4exp`, 256-expert MoE with about 3B active, 20B engram table in host RAM, built-in MTP,
+vision) is the only open Qwen4 model so far. We tested unsloth **UD-Q4_K_XL** on one V100 (idx2) with upstream
+llama.cpp b13237 (`e985837fb`, separate clone `src/llama.cpp-qwen4`; production b11819 lacks the Qwen4 fixes).
+Decision record: [ADR-0042](adr/0042-qwen4-35b-a3b-evaluation.md). Data and launch scripts:
+`docs/data/qwen4-35b-a3b-20261213/`.
+
+**Verdict: it is a strong replacement candidate for `chat` (equal quality, about 2x prefill, 192K vs 96K
+context on the same card, 10-20% lower decode). Recommended for a live trial; production unchanged.**
+
+### Setup
+
+- `--load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU` (engram stays in RAM), `--spec-type draft-mtp
+  --spec-draft-n-max 2`, `-fa on`, q8_0 KV, ctx 196608, batch/ubatch 2048, `--no-mmproj-offload`.
+- Baselines `chat` and `coding` re-measured the same day through llama-swap (production b11819, real slot flags).
+  `flash` numbers are from the [Flash-Next section](#qwen38-flash-next-on-the-strata-engine-vs-llamacpp-2026-10-2324).
+- Fit on 32 GB: 128K = 28.7 GB, 192K = 30.7 GB. 256K needs `--ubatch-size 512` (29.8 GB; the ub 2048 compute buffer is 2 GB).
+
+### Speed (tok/s, `flash-bench.py`, greedy, thinking off)
+
+| MTP n-max | Short decode | Code decode |
+|---|---|---|
+| off | 77 | 78 |
+| 1 | 96 | 106 |
+| **2** | **113** | **120** |
+| 3 | 112 | 132 |
+| `chat` (MTP 2) | 122 | 148 |
+| `coding` (MTP 3) | 43 | 57 |
+
+| Prompt | Qwen4 prefill / decode | `chat` | `coding` |
+|---|---|---|---|
+| 8K | 2,363 / 96 | 1,126 / 83 | 939 / 42 |
+| 32K | 2,296 / 90 | 1,006 / 95 | 770 / 34 |
+| 87K | 1,610 / 81 | 794 / 71 | 526 / 29 |
+| 175K | 1,088 / 50 (TTFT 161 s) | does not fit | does not fit |
+
+### Quality
+
+| | Qwen4 | `chat` | `coding` | `flash` |
+|---|---|---|---|---|
+| GSM8K n=100, strict / flexible | 0.99 / 0.99 | 0.99 / 0.99 | 0.92 / 0.99 | 0.99 / 0.99 |
+| Code evals, 4 non-dungeon tasks at 100% | 11 of 12 | 3 of 4 | 3 of 4 | 10 of 12 |
+| Dungeon (32K max tokens) | 0 of 3 (`high`), 3 of 3 (`low`) | 1 of 1 | 1 of 1 | 2 of 3 |
+| Tool-call suite | 29/30 | 29/30 | 30/30 | 30/30 |
+| Real-text needles 30K-146K | 8/9 | - | - | - |
+
+- **Dungeon at default effort (`high`):** every run thought for 80-125K characters and hit the 32K cap
+  before the file was finished; no looping. `reasoning_effort=low`: 3 of 3 at 100% (14-20K tokens, 2-3 min).
+  `high` with 64K max tokens: 2 of 2 at 100% (31-47K tokens, 5-8 min). Mean completion tokens over the code
+  evals: Qwen4 17.2K vs `chat` 12.9K, `coding` 12.3K, `flash` 13.0K. A production slot should pin `low` or `medium`.
+- Misses: logic r2 91.7% (checker keyword "verif", the same miss Flash had); tool `write_escapes` chose
+  `run_shell` over `write_file`; needle 90K depth 0.1 answered "I cannot provide the passphrase", the
+  prompt-injection refusal already seen with Flash-Next.
+- `eval-run.py` gained `--extra-body JSON` (merged into the request, recorded in `meta.json`) for the effort runs.
+
+### Gotcha: turning thinking off
+
+llama-server injects `enable_thinking=true`, so `chat_template_kwargs: {"reasoning_effort": "off"}` returns
+HTTP 500 ("Conflicting thinking settings"). Use `chat_template_kwargs: {"enable_thinking": false}`.
+Top-level `reasoning_effort` (`low`, `high`, `xhigh`) works.

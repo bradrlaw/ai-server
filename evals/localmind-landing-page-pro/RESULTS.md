@@ -9,6 +9,9 @@ To record design scores, edit each run's `outputs/<label>/scores.json`
 | Model | Weights | Objective | Decode t/s | TTFT | Compl. tok | Output | MTP | Finish |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | :--: | :--: |
 | `chat` | Qwen3.6-35B-A3B-UD-Q6_K.gguf | 41/41 | 129.8 | 1552 ms | 15570 | 45898 B | on 90% | stop |
+| `qwen4` | Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf | 41/41 | 127.6 | 584 ms | 14913 | 44057 B | on 92% | stop |
+| `qwen4` | Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf | 41/41 | 127.1 | 621 ms | 15510 | 46034 B | on 92% | stop |
+| `qwen4` | Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf | 41/41 | 126.0 | 586 ms | 15871 | 47442 B | on 91% | stop |
 | `chat-uncensored-q6` | Qwen3.6-35B-A3B-uncensored-heretic-Native-MTP-Preserved-Q6_K.gguf | 41/41 | 125.3 | 1594 ms | 19380 | 54952 B | on 93% | stop |
 | `flash` | Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf | 41/41 | 78.5 | 8206 ms | 20334 | 59156 B | on 87% | stop |
 | `fast` | gemma-4-26B-A4B-it-qat-UD-Q4_K_XL.gguf | 41/41 | 77.4 | 2986 ms | 13139 | 43321 B | on 83% | stop |
@@ -38,6 +41,9 @@ To record design scores, edit each run's `outputs/<label>/scores.json`
 | Model | Visual polish | Responsiveness | Interaction | Hero visual | Code quality | Design | Notes |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
 | `chat` | · | · | · | · | · | — |  |
+| `qwen4` | · | · | · | · | · | — |  |
+| `qwen4` | · | · | · | · | · | — |  |
+| `qwen4` | · | · | · | · | · | — |  |
 | `chat-uncensored-q6` | · | · | · | · | · | — |  |
 | `flash` | · | · | · | · | · | — |  |
 | `fast` | · | · | · | · | · | — |  |
@@ -65,4 +71,4 @@ To record design scores, edit each run's `outputs/<label>/scores.json`
 Axes (see this test's `README.md` for what each measures): Visual polish, Responsiveness, Interaction, Hero visual, Code quality.
 `·` = not yet scored.
 
-_Last generated 2026-10-27T07:48:16+00:00._
+_Last generated 2026-12-13T09:28:55+00:00._

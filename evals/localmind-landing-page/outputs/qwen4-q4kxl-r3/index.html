@@ -1,0 +1,963 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LocalMind — Run AI Locally. Own Your Data.</title>
+<style>
+  :root {
+    --bg: #09090b;
+    --bg-2: #0d0d14;
+    --surface: #13111c;
+    --surface-2: #171522;
+    --border: rgba(255,255,255,0.06);
+    --border-strong: rgba(255,255,255,0.12);
+    --accent: #7c5cfc;
+    --accent-soft: rgba(124,92,252,0.14);
+    --teal: #00d4aa;
+    --teal-soft: rgba(0,212,170,0.12);
+    --text: #fafafa;
+    --muted: #71717a;
+    --muted-2: #a1a1aa;
+    --radius: 14px;
+    --nav-h: 64px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html { scroll-behavior: smooth; scroll-padding-top: calc(var(--nav-h) + 16px); }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+
+  ::selection { background: rgba(124,92,252,0.35); color: #fff; }
+
+  a { color: inherit; text-decoration: none; }
+  ul { list-style: none; }
+  button { font: inherit; cursor: pointer; }
+
+  .container {
+    width: 100%;
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 0 20px;
+  }
+
+  /* ---------- Nav ---------- */
+  .nav {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    height: var(--nav-h);
+    background: rgba(9,9,11,0.75);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--border);
+  }
+  .nav-inner {
+    height: var(--nav-h);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .logo {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 700;
+    font-size: 1.05rem;
+    letter-spacing: -0.02em;
+  }
+  .logo-mark {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    background: linear-gradient(135deg, var(--accent), #a78bfa);
+    display: grid;
+    place-items: center;
+    box-shadow: 0 0 18px rgba(124,92,252,0.45);
+    flex-shrink: 0;
+  }
+  .logo-mark svg { width: 16px; height: 16px; }
+
+  .nav-links {
+    display: none;
+    align-items: center;
+    gap: 28px;
+  }
+  .nav-links a {
+    font-size: 0.9rem;
+    color: var(--muted-2);
+    transition: color 0.2s ease;
+  }
+  .nav-links a:hover { color: var(--text); }
+  .nav-cta {
+    display: none;
+    padding: 8px 16px;
+    border-radius: 10px;
+    background: var(--accent);
+    color: #fff !important;
+    font-size: 0.875rem;
+    font-weight: 600;
+    transition: transform 0.15s ease, box-shadow 0.2s ease, background 0.2s ease;
+    box-shadow: 0 0 0 rgba(124,92,252,0);
+  }
+  .nav-cta:hover {
+    background: #8d70fd;
+    transform: translateY(-1px);
+    box-shadow: 0 4px 20px rgba(124,92,252,0.4);
+  }
+  .nav-cta:active { transform: translateY(0) scale(0.97); }
+
+  /* Hamburger */
+  .hamburger {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 5px;
+    width: 40px;
+    height: 40px;
+    padding: 8px;
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    transition: border-color 0.2s ease;
+  }
+  .hamburger:hover { border-color: var(--border-strong); }
+  .hamburger span {
+    display: block;
+    height: 2px;
+    width: 100%;
+    background: var(--text);
+    border-radius: 2px;
+    transition: transform 0.3s ease, opacity 0.3s ease;
+  }
+  .hamburger.open span:nth-child(1) { transform: translateY(7px) rotate(45deg); }
+  .hamburger.open span:nth-child(2) { opacity: 0; }
+  .hamburger.open span:nth-child(3) { transform: translateY(-7px) rotate(-45deg); }
+
+  .mobile-menu {
+    position: fixed;
+    top: var(--nav-h);
+    left: 0;
+    right: 0;
+    z-index: 99;
+    background: rgba(11,11,16,0.97);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 12px 20px 20px;
+    transform: translateY(-8px);
+    opacity: 0;
+    pointer-events: none;
+    transition: transform 0.25s ease, opacity 0.25s ease;
+  }
+  .mobile-menu.open {
+    transform: translateY(0);
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .mobile-menu a {
+    display: block;
+    padding: 12px 4px;
+    font-size: 1rem;
+    color: var(--muted-2);
+    border-bottom: 1px solid var(--border);
+    transition: color 0.2s ease, padding-left 0.2s ease;
+  }
+  .mobile-menu a:last-child { border-bottom: none; }
+  .mobile-menu a:hover { color: var(--text); padding-left: 10px; }
+  .mobile-menu .mm-cta {
+    margin-top: 12px;
+    text-align: center;
+    background: var(--accent);
+    color: #fff;
+    font-weight: 600;
+    border-radius: 10px;
+    border-bottom: none;
+  }
+  .mobile-menu .mm-cta:hover { background: #8d70fd; padding-left: 4px; }
+
+  /* ---------- Hero ---------- */
+  .hero {
+    position: relative;
+    padding: 88px 0 72px;
+    text-align: center;
+    overflow: hidden;
+  }
+  .hero::before {
+    content: "";
+    position: absolute;
+    top: -200px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 900px;
+    height: 600px;
+    background: radial-gradient(ellipse at center, rgba(124,92,252,0.18) 0%, rgba(124,92,252,0.05) 45%, transparent 70%);
+    pointer-events: none;
+  }
+
+  .orb-wrap {
+    position: relative;
+    width: 140px;
+    height: 140px;
+    margin: 0 auto 40px;
+  }
+  .orb {
+    position: absolute;
+    inset: 25px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #b39dff, var(--accent) 55%, #4c2fb8);
+    box-shadow: 0 0 60px rgba(124,92,252,0.55), inset 0 0 24px rgba(255,255,255,0.25);
+    animation: orbPulse 4s ease-in-out infinite;
+  }
+  .orb-ring {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    border: 1px solid rgba(124,92,252,0.35);
+    animation: ringPulse 4s ease-in-out infinite;
+  }
+  .orb-ring.r2 {
+    inset: 12px;
+    border-color: rgba(0,212,170,0.25);
+    animation-delay: 1.3s;
+  }
+  @keyframes orbPulse {
+    0%, 100% { transform: scale(1); box-shadow: 0 0 50px rgba(124,92,252,0.45), inset 0 0 24px rgba(255,255,255,0.25); }
+    50% { transform: scale(1.07); box-shadow: 0 0 90px rgba(124,92,252,0.75), inset 0 0 30px rgba(255,255,255,0.35); }
+  }
+  @keyframes ringPulse {
+    0%, 100% { transform: scale(1); opacity: 0.9; }
+    50% { transform: scale(1.15); opacity: 0.3; }
+  }
+
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 14px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    border: 1px solid rgba(124,92,252,0.3);
+    color: #c4b5fd;
+    font-size: 0.8rem;
+    font-weight: 500;
+    margin-bottom: 24px;
+  }
+  .badge .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--teal);
+    box-shadow: 0 0 8px var(--teal);
+    animation: blink 2s ease-in-out infinite;
+  }
+  @keyframes blink { 0%,100% { opacity: 1; } 50% { opacity: 0.4; } }
+
+  h1 {
+    font-size: clamp(2.4rem, 7vw, 4.25rem);
+    font-weight: 800;
+    letter-spacing: -0.035em;
+    line-height: 1.08;
+    margin-bottom: 20px;
+    background: linear-gradient(180deg, #ffffff 30%, #b8b8c4);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  h1 .accent-text {
+    background: linear-gradient(90deg, var(--accent), var(--teal));
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  .hero p {
+    max-width: 560px;
+    margin: 0 auto 36px;
+    font-size: clamp(1rem, 2.5vw, 1.2rem);
+    color: var(--muted-2);
+  }
+  .hero-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 13px 28px;
+    border-radius: 12px;
+    font-size: 0.95rem;
+    font-weight: 600;
+    border: 1px solid transparent;
+    transition: transform 0.15s ease, box-shadow 0.25s ease, background 0.2s ease, border-color 0.2s ease;
+    will-change: transform;
+  }
+  .btn-primary {
+    background: var(--accent);
+    color: #fff;
+    box-shadow: 0 4px 24px rgba(124,92,252,0.35);
+  }
+  .btn-primary:hover {
+    background: #8d70fd;
+    transform: translateY(-2px);
+    box-shadow: 0 8px 36px rgba(124,92,252,0.55);
+  }
+  .btn-primary:active { transform: translateY(0) scale(0.97); box-shadow: 0 2px 12px rgba(124,92,252,0.3); }
+  .btn-secondary {
+    background: transparent;
+    color: var(--text);
+    border-color: var(--border-strong);
+  }
+  .btn-secondary:hover {
+    border-color: rgba(124,92,252,0.5);
+    background: var(--accent-soft);
+    transform: translateY(-2px);
+  }
+  .btn-secondary:active { transform: translateY(0) scale(0.97); }
+
+  .hero-note {
+    margin-top: 20px;
+    font-size: 0.8rem;
+    color: var(--muted);
+  }
+
+  /* ---------- Sections ---------- */
+  section { padding: 72px 0; }
+  .section-head { text-align: center; max-width: 620px; margin: 0 auto 48px; }
+  .eyebrow {
+    display: inline-block;
+    font-size: 0.78rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: var(--teal);
+    margin-bottom: 12px;
+  }
+  h2 {
+    font-size: clamp(1.7rem, 4.5vw, 2.5rem);
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1.15;
+    margin-bottom: 14px;
+  }
+  .section-head p { color: var(--muted-2); font-size: 1.02rem; }
+
+  /* Entrance animation */
+  .reveal {
+    opacity: 0;
+    transform: translateY(24px);
+    transition: opacity 0.6s ease, transform 0.6s ease;
+  }
+  .reveal.visible { opacity: 1; transform: translateY(0); }
+
+  /* ---------- Features ---------- */
+  .features-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  .feature-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px 24px;
+    transition: transform 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+  }
+  .feature-card:hover {
+    transform: translateY(-4px);
+    border-color: rgba(124,92,252,0.4);
+    box-shadow: 0 12px 40px rgba(0,0,0,0.4), 0 0 0 1px rgba(124,92,252,0.1);
+  }
+  .feature-icon {
+    width: 44px;
+    height: 44px;
+    border-radius: 11px;
+    display: grid;
+    place-items: center;
+    background: var(--accent-soft);
+    border: 1px solid rgba(124,92,252,0.25);
+    margin-bottom: 18px;
+  }
+  .feature-icon svg { width: 22px; height: 22px; stroke: #b39dff; }
+  .feature-card h3 { font-size: 1.08rem; font-weight: 650; margin-bottom: 8px; letter-spacing: -0.01em; }
+  .feature-card p { color: var(--muted); font-size: 0.92rem; }
+
+  /* ---------- How it works ---------- */
+  .steps {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 20px;
+    position: relative;
+  }
+  .step {
+    position: relative;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px 24px;
+    transition: border-color 0.25s ease, transform 0.25s ease;
+  }
+  .step:hover { border-color: rgba(0,212,170,0.35); transform: translateY(-3px); }
+  .step-num {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: var(--teal-soft);
+    border: 1px solid rgba(0,212,170,0.35);
+    color: var(--teal);
+    font-weight: 700;
+    font-size: 0.95rem;
+    margin-bottom: 16px;
+  }
+  .step h3 { font-size: 1.08rem; font-weight: 650; margin-bottom: 6px; }
+  .step p { color: var(--muted); font-size: 0.92rem; }
+  .step-arrow {
+    display: none;
+    position: absolute;
+    top: 50%;
+    right: -20px;
+    transform: translate(50%, -50%);
+    color: var(--muted);
+    z-index: 2;
+    font-size: 1.1rem;
+  }
+
+  /* ---------- Pricing ---------- */
+  .pricing-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 18px;
+    align-items: stretch;
+  }
+  .price-card {
+    position: relative;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 32px 26px;
+    display: flex;
+    flex-direction: column;
+    transition: transform 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+  }
+  .price-card:hover {
+    transform: translateY(-6px);
+    border-color: rgba(124,92,252,0.45);
+    box-shadow: 0 16px 48px rgba(0,0,0,0.5), 0 0 30px rgba(124,92,252,0.12);
+  }
+  .price-card.popular {
+    background: linear-gradient(180deg, rgba(124,92,252,0.1), var(--surface) 45%);
+    border-color: rgba(124,92,252,0.5);
+    box-shadow: 0 0 40px rgba(124,92,252,0.15);
+  }
+  .popular-tag {
+    position: absolute;
+    top: -13px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 4px 14px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    box-shadow: 0 4px 16px rgba(124,92,252,0.5);
+    white-space: nowrap;
+  }
+  .price-card h3 { font-size: 1.1rem; font-weight: 650; margin-bottom: 4px; }
+  .price-desc { color: var(--muted); font-size: 0.85rem; margin-bottom: 20px; }
+  .price {
+    font-size: 2.4rem;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    margin-bottom: 22px;
+  }
+  .price span { font-size: 0.95rem; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+  .price-features { flex: 1; margin-bottom: 26px; }
+  .price-features li {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 7px 0;
+    font-size: 0.9rem;
+    color: var(--muted-2);
+  }
+  .price-features .check {
+    flex-shrink: 0;
+    width: 18px;
+    height: 18px;
+    margin-top: 2px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: var(--teal-soft);
+    color: var(--teal);
+    font-size: 0.65rem;
+    font-weight: 800;
+  }
+  .price-card .btn { width: 100%; }
+
+  /* ---------- About / testimonials ---------- */
+  .about-copy {
+    max-width: 640px;
+    margin: 0 auto 48px;
+    text-align: center;
+    color: var(--muted-2);
+    font-size: 1.05rem;
+  }
+  .testimonials {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  .testimonial {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 26px 24px;
+    transition: border-color 0.25s ease, transform 0.25s ease;
+  }
+  .testimonial:hover { border-color: var(--border-strong); transform: translateY(-3px); }
+  .testimonial blockquote {
+    font-size: 0.95rem;
+    color: var(--muted-2);
+    margin-bottom: 20px;
+    line-height: 1.65;
+  }
+  .t-author { display: flex; align-items: center; gap: 12px; }
+  .avatar {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: #fff;
+    flex-shrink: 0;
+  }
+  .av-1 { background: linear-gradient(135deg, #7c5cfc, #4c2fb8); }
+  .av-2 { background: linear-gradient(135deg, #00d4aa, #0891b2); }
+  .av-3 { background: linear-gradient(135deg, #f59e0b, #ef4444); }
+  .t-author .name { font-size: 0.9rem; font-weight: 600; }
+  .t-author .role { font-size: 0.78rem; color: var(--muted); }
+
+  /* ---------- Footer ---------- */
+  footer {
+    border-top: 1px solid var(--border);
+    padding: 48px 0 32px;
+    background: var(--bg-2);
+  }
+  .footer-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 36px;
+    margin-bottom: 40px;
+  }
+  .footer-brand p {
+    color: var(--muted);
+    font-size: 0.85rem;
+    margin-top: 12px;
+    max-width: 260px;
+  }
+  .footer-col h4 {
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--muted);
+    margin-bottom: 14px;
+    font-weight: 600;
+  }
+  .footer-col a {
+    display: block;
+    padding: 5px 0;
+    font-size: 0.9rem;
+    color: var(--muted-2);
+    transition: color 0.2s ease, padding-left 0.2s ease;
+  }
+  .footer-col a:hover { color: var(--text); padding-left: 4px; }
+  .footer-bottom {
+    border-top: 1px solid var(--border);
+    padding-top: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font-size: 0.8rem;
+    color: var(--muted);
+  }
+
+  /* ---------- Responsive ---------- */
+  @media (min-width: 600px) {
+    .hero-actions { flex-direction: row; justify-content: center; }
+    .features-grid { grid-template-columns: repeat(2, 1fr); }
+    .footer-grid { grid-template-columns: 2fr 1fr 1fr; }
+    .footer-bottom { flex-direction: row; justify-content: space-between; }
+  }
+
+  @media (min-width: 860px) {
+    .nav-links { display: flex; }
+    .nav-cta { display: inline-flex; }
+    .hamburger, .mobile-menu { display: none; }
+    section { padding: 96px 0; }
+    .hero { padding: 120px 0 96px; }
+    .features-grid { grid-template-columns: repeat(4, 1fr); }
+    .steps { grid-template-columns: repeat(3, 1fr); gap: 40px; }
+    .step-arrow { display: block; }
+    .pricing-grid { grid-template-columns: repeat(3, 1fr); }
+    .price-card.popular { transform: scale(1.04); }
+    .price-card.popular:hover { transform: scale(1.04) translateY(-6px); }
+    .testimonials { grid-template-columns: repeat(3, 1fr); }
+    .footer-grid { grid-template-columns: 2fr 1fr 1fr 1fr; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+    html { scroll-behavior: auto; }
+    .reveal { opacity: 1; transform: none; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ===== Nav ===== -->
+<nav class="nav">
+  <div class="container nav-inner">
+    <a href="#top" class="logo" aria-label="LocalMind home">
+      <span class="logo-mark">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 2a7 7 0 0 1 7 7c0 2.5-1.3 4.3-2.7 5.6-.8.8-1.3 1.5-1.3 2.4v1h-6v-1c0-.9-.5-1.6-1.3-2.4C5.3 13.3 4 11.5 4 9a7 7 0 0 1 7-7z"/>
+          <line x1="9" y1="21" x2="15" y2="21"/>
+        </svg>
+      </span>
+      LocalMind
+    </a>
+    <div class="nav-links">
+      <a href="#features">Features</a>
+      <a href="#how">How It Works</a>
+      <a href="#pricing">Pricing</a>
+      <a href="#about">About</a>
+      <a href="#pricing" class="nav-cta">Get Early Access</a>
+    </div>
+    <button class="hamburger" id="hamburger" aria-label="Toggle menu" aria-expanded="false">
+      <span></span><span></span><span></span>
+    </button>
+  </div>
+</nav>
+
+<div class="mobile-menu" id="mobileMenu">
+  <a href="#features">Features</a>
+  <a href="#how">How It Works</a>
+  <a href="#pricing">Pricing</a>
+  <a href="#about">About</a>
+  <a href="#pricing" class="mm-cta">Get Early Access</a>
+</div>
+
+<!-- ===== Hero ===== -->
+<header class="hero" id="top">
+  <div class="container">
+    <div class="orb-wrap reveal" aria-hidden="true">
+      <div class="orb-ring"></div>
+      <div class="orb-ring r2"></div>
+      <div class="orb"></div>
+    </div>
+    <div class="badge reveal"><span class="dot"></span> Now in private beta</div>
+    <h1 class="reveal">Run AI Locally.<br><span class="accent-text">Own Your Data.</span> No Limits.</h1>
+    <p class="reveal">LocalMind brings state-of-the-art language models to your own machine. No cloud, no subscriptions to Big AI, no data leaving your device. Just you and the model.</p>
+    <div class="hero-actions reveal">
+      <a href="#pricing" class="btn btn-primary">Get Early Access</a>
+      <a href="#how" class="btn btn-secondary">See How It Works ↓</a>
+    </div>
+    <p class="hero-note reveal">Free forever tier · macOS, Windows & Linux · No telemetry. Ever.</p>
+  </div>
+</header>
+
+<!-- ===== Features ===== -->
+<section id="features">
+  <div class="container">
+    <div class="section-head reveal">
+      <span class="eyebrow">Features</span>
+      <h2>Everything you need. Nothing that phones home.</h2>
+      <p>Purpose-built for running modern LLMs on consumer hardware — fast, private, and yours.</p>
+    </div>
+    <div class="features-grid">
+      <div class="feature-card reveal">
+        <div class="feature-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+            <polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>
+          </svg>
+        </div>
+        <h3>Any Model</h3>
+        <p>Llama, Mistral, Qwen, Gemma and more — one click to download, swap, and run. GGUF, MLX, and ONNX supported.</p>
+      </div>
+      <div class="feature-card reveal">
+        <div class="feature-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+          </svg>
+        </div>
+        <h3>Zero Latency</h3>
+        <p>Streaming responses start in milliseconds. No round trips, no queueing, no rate limits — inference at wire speed.</p>
+      </div>
+      <div class="feature-card reveal">
+        <div class="feature-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+          </svg>
+        </div>
+        <h3>Full Privacy</h3>
+        <p>Your prompts, documents, and conversations never leave your machine. Airplane mode? Still works. That's the point.</p>
+      </div>
+      <div class="feature-card reveal">
+        <div class="feature-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/>
+            <line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/>
+          </svg>
+        </div>
+        <h3>GPU Optimized</h3>
+        <p>Automatic detection for CUDA, Metal, ROCm, and Vulkan. Quantization tuned per device for maximum tokens per second.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== How It Works ===== -->
+<section id="how">
+  <div class="container">
+    <div class="section-head reveal">
+      <span class="eyebrow">How It Works</span>
+      <h2>Three steps. Zero cloud.</h2>
+      <p>From download to first token in under five minutes.</p>
+    </div>
+    <div class="steps">
+      <div class="step reveal">
+        <div class="step-num">1</div>
+        <h3>Install</h3>
+        <p>One command or one installer. LocalMind auto-detects your hardware and sets everything up.</p>
+        <span class="step-arrow" aria-hidden="true">→</span>
+      </div>
+      <div class="step reveal">
+        <div class="step-num">2</div>
+        <h3>Choose a Model</h3>
+        <p>Browse a curated library sized for your machine. Download with a click — models stay on disk.</p>
+        <span class="step-arrow" aria-hidden="true">→</span>
+      </div>
+      <div class="step reveal">
+        <div class="step-num">3</div>
+        <h3>Chat Locally</h3>
+        <p>Start talking. Fast streaming, tool use, and file Q&A — all running entirely on your hardware.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== Pricing ===== -->
+<section id="pricing">
+  <div class="container">
+    <div class="section-head reveal">
+      <span class="eyebrow">Pricing</span>
+      <h2>Simple pricing. Serious value.</h2>
+      <p>The app is free forever. Upgrade when you want more models, speed, and power features.</p>
+    </div>
+    <div class="pricing-grid">
+      <div class="price-card reveal">
+        <h3>Free</h3>
+        <p class="price-desc">For tinkerers and the curious.</p>
+        <div class="price">$0 <span>/ forever</span></div>
+        <ul class="price-features">
+          <li><span class="check">✓</span> Run models up to 8B parameters</li>
+          <li><span class="check">✓</span> Unlimited local chats</li>
+          <li><span class="check">✓</span> Model library access</li>
+          <li><span class="check">✓</span> Community support</li>
+        </ul>
+        <a href="#top" class="btn btn-secondary">Download Free</a>
+      </div>
+      <div class="price-card popular reveal">
+        <span class="popular-tag">Most Popular</span>
+        <h3>Pro</h3>
+        <p class="price-desc">For daily drivers and power users.</p>
+        <div class="price">$12 <span>/ month</span></div>
+        <ul class="price-features">
+          <li><span class="check">✓</span> Everything in Free</li>
+          <li><span class="check">✓</span> Models up to 70B parameters</li>
+          <li><span class="check">✓</span> One-click fine-tuning</li>
+          <li><span class="check">✓</span> Document Q&A &amp; RAG</li>
+          <li><span class="check">✓</span> Priority model downloads</li>
+        </ul>
+        <a href="#top" class="btn btn-primary">Get Early Access</a>
+      </div>
+      <div class="price-card reveal">
+        <h3>Studio</h3>
+        <p class="price-desc">For teams and builders.</p>
+        <div class="price">$29 <span>/ month</span></div>
+        <ul class="price-features">
+          <li><span class="check">✓</span> Everything in Pro</li>
+          <li><span class="check">✓</span> Local API server (OpenAI-compatible)</li>
+          <li><span class="check">✓</span> Multi-GPU &amp; cluster inference</li>
+          <li><span class="check">✓</span> Custom model hosting</li>
+          <li><span class="check">✓</span> Priority email support</li>
+        </ul>
+        <a href="#top" class="btn btn-secondary">Get Early Access</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== About / Social proof ===== -->
+<section id="about">
+  <div class="container">
+    <div class="section-head reveal">
+      <span class="eyebrow">Our Mission</span>
+      <h2>AI should be personal.</h2>
+    </div>
+    <p class="about-copy reveal">We believe the most powerful intelligence shouldn't live in someone else's datacenter. LocalMind exists to put frontier-class AI into the hands of individuals — private, portable, and answerable to no one but you. Your machine. Your model. Your mind.</p>
+    <div class="testimonials">
+      <div class="testimonial reveal">
+        <blockquote>"I run a 13B model on a train with no signal and it's just as fast as the cloud APIs I was paying for. LocalMind genuinely changed how I work offline."</blockquote>
+        <div class="t-author">
+          <div class="avatar av-1">SK</div>
+          <div>
+            <div class="name">Sarah Kim</div>
+            <div class="role">ML Engineer, ex-Stripe</div>
+          </div>
+        </div>
+      </div>
+      <div class="testimonial reveal">
+        <blockquote>"As a therapist, client confidentiality is everything. LocalMind lets me use AI summarization tools without a single byte of PHI touching the internet."</blockquote>
+        <div class="t-author">
+          <div class="avatar av-2">MR</div>
+          <div>
+            <div class="name">Marcus Reid</div>
+            <div class="role">Licensed Clinical Therapist</div>
+          </div>
+        </div>
+      </div>
+      <div class="testimonial reveal">
+        <blockquote>"Setup took four minutes on my M-series MacBook and tokens are pouring out. The GPU auto-detection alone is worth the switch from our old stack."</blockquote>
+        <div class="t-author">
+          <div class="avatar av-3">AV</div>
+          <div>
+            <div class="name">Ana Voss</div>
+            <div class="role">Indie Game Developer</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== Footer ===== -->
+<footer>
+  <div class="container">
+    <div class="footer-grid">
+      <div class="footer-brand">
+        <a href="#top" class="logo">
+          <span class="logo-mark">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2a7 7 0 0 1 7 7c0 2.5-1.3 4.3-2.7 5.6-.8.8-1.3 1.5-1.3 2.4v1h-6v-1c0-.9-.5-1.6-1.3-2.4C5.3 13.3 4 11.5 4 9a7 7 0 0 1 7-7z"/>
+              <line x1="9" y1="21" x2="15" y2="21"/>
+            </svg>
+          </span>
+          LocalMind
+        </a>
+        <p>Run AI on your own hardware. Private, fast, and yours — forever.</p>
+      </div>
+      <div class="footer-col">
+        <h4>Product</h4>
+        <a href="#features">Features</a>
+        <a href="#how">How It Works</a>
+        <a href="#pricing">Pricing</a>
+        <a href="#top">Download</a>
+      </div>
+      <div class="footer-col">
+        <h4>Company</h4>
+        <a href="#about">About</a>
+        <a href="#top">Blog</a>
+        <a href="#top">Careers</a>
+        <a href="#top">Contact</a>
+      </div>
+      <div class="footer-col">
+        <h4>Legal</h4>
+        <a href="#top">Privacy</a>
+        <a href="#top">Terms</a>
+        <a href="#top">License</a>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span>© 2025 LocalMind Labs, Inc. All rights reserved.</span>
+      <span>Made with ☕ and zero cloud dependencies.</span>
+    </div>
+  </div>
+</footer>
+
+<script>
+  // ----- Hamburger menu -----
+  const hamburger = document.getElementById('hamburger');
+  const mobileMenu = document.getElementById('mobileMenu');
+
+  function toggleMenu(force) {
+    const open = typeof force === 'boolean' ? force : !mobileMenu.classList.contains('open');
+    mobileMenu.classList.toggle('open', open);
+    hamburger.classList.toggle('open', open);
+    hamburger.setAttribute('aria-expanded', String(open));
+  }
+
+  hamburger.addEventListener('click', () => toggleMenu());
+
+  // Close menu when a link is clicked
+  mobileMenu.querySelectorAll('a').forEach(link => {
+    link.addEventListener('click', () => toggleMenu(false));
+  });
+
+  // Close menu on Escape
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') toggleMenu(false);
+  });
+
+  // Close menu if resized up to desktop
+  window.addEventListener('resize', () => {
+    if (window.innerWidth >= 860) toggleMenu(false);
+  });
+
+  // ----- Scroll entrance animations (staggered) -----
+  const revealEls = document.querySelectorAll('.reveal');
+
+  if ('IntersectionObserver' in window) {
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          const el = entry.target;
+          // Stagger siblings within the same grid/section
+          const parent = el.parentElement;
+          const siblings = parent ? Array.from(parent.children).filter(c => c.classList.contains('reveal')) : [el];
+          const index = siblings.indexOf(el);
+          el.style.transitionDelay = Math.max(0, index) * 90 + 'ms';
+          el.classList.add('visible');
+          observer.unobserve(el);
+        }
+      });
+    }, { threshold: 0.12, rootMargin: '0px 0px -40px 0px' });
+
+    revealEls.forEach(el => observer.observe(el));
+  } else {
+    revealEls.forEach(el => el.classList.add('visible'));
+  }
+</script>
+</body>
+</html>

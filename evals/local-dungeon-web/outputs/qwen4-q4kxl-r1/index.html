@@ -1,0 +1,986 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>The Local Dungeon</title>
+<style>
+  :root {
+    --bg: #1a1a1a;
+    --panel: #222222;
+    --card: #262626;
+    --border: #3a3a3a;
+    --text: #e0e0e0;
+    --muted: #9a9a9a;
+    --green: #00ff00;
+    --amber: #ffb000;
+    --red: #ff5c5c;
+    --mono: ui-monospace, 'Cascadia Mono', 'Courier New', Courier, monospace;
+    --sans: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    min-height: 100vh;
+  }
+
+  /* ---------- Header ---------- */
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    background: rgba(26,26,26,0.96);
+    border-bottom: 1px solid var(--border);
+    backdrop-filter: blur(4px);
+    padding: 0.75rem 1.25rem;
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    flex-wrap: wrap;
+  }
+  .logo-mark { flex-shrink: 0; display: flex; align-items: center; }
+  .title-block h1 {
+    margin: 0;
+    font-size: 1.3rem;
+    letter-spacing: 0.03em;
+    color: var(--amber);
+  }
+  .title-block p {
+    margin: 0.1rem 0 0;
+    font-size: 0.8rem;
+    color: var(--muted);
+  }
+  .header-spacer { flex: 1; }
+  #resetBtn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    background: #3a2405;
+    color: var(--amber);
+    border: 1px solid var(--amber);
+    border-radius: 6px;
+    padding: 0.5rem 0.9rem;
+    font-family: var(--sans);
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s, transform 0.1s;
+  }
+  #resetBtn:hover { background: #573608; }
+  #resetBtn:active { transform: scale(0.97); }
+
+  main { max-width: 1100px; margin: 0 auto; padding: 1.25rem; }
+
+  /* ---------- Hero ---------- */
+  .hero {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--amber);
+    border-radius: 8px;
+    padding: 1rem 1.25rem;
+    margin-bottom: 1rem;
+  }
+  .hero p { margin: 0; line-height: 1.6; font-size: 0.95rem; }
+
+  /* ---------- Accordion ---------- */
+  details.howto {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    margin-bottom: 1.25rem;
+    overflow: hidden;
+  }
+  details.howto summary {
+    cursor: pointer;
+    padding: 0.8rem 1.25rem;
+    font-weight: 600;
+    font-size: 0.95rem;
+    color: var(--amber);
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    user-select: none;
+  }
+  details.howto summary::-webkit-details-marker { display: none; }
+  details.howto summary .chevron { transition: transform 0.2s; }
+  details.howto[open] summary .chevron { transform: rotate(90deg); }
+  .howto-body {
+    padding: 0 1.25rem 1rem;
+    border-top: 1px solid var(--border);
+  }
+  .howto-body ul {
+    margin: 0.75rem 0 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 0.4rem 1.5rem;
+  }
+  .howto-body li { font-size: 0.87rem; color: var(--muted); line-height: 1.5; }
+  .howto-body code {
+    font-family: var(--mono);
+    color: var(--green);
+    background: #111;
+    padding: 0.05rem 0.35rem;
+    border-radius: 4px;
+    font-size: 0.82rem;
+  }
+
+  /* ---------- Dashboard ---------- */
+  .dashboard {
+    display: grid;
+    grid-template-columns: 70fr 30fr;
+    gap: 1.25rem;
+    align-items: start;
+  }
+  @media (max-width: 820px) {
+    .dashboard { grid-template-columns: 1fr; }
+  }
+
+  /* ---------- Console ---------- */
+  .console {
+    background: #0d0d0d;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    display: flex;
+    flex-direction: column;
+    height: 62vh;
+    min-height: 420px;
+    overflow: hidden;
+    cursor: text;
+  }
+  .console-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 0.9rem;
+    background: #161616;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.75rem;
+    color: var(--muted);
+    font-family: var(--mono);
+  }
+  .dot { width: 10px; height: 10px; border-radius: 50%; }
+  .dot.r { background: #ff5f56; } .dot.y { background: #ffbd2e; } .dot.g { background: #27c93f; }
+  .console-bar .bar-title { margin-left: 0.5rem; }
+  #skipBtn {
+    margin-left: auto;
+    display: none;
+    background: transparent;
+    border: 1px solid var(--amber);
+    color: var(--amber);
+    border-radius: 4px;
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    padding: 0.15rem 0.55rem;
+    cursor: pointer;
+  }
+  #skipBtn.visible { display: inline-block; }
+  #skipBtn:hover { background: #3a2405; }
+
+  #consoleOutput {
+    flex: 1;
+    overflow-y: auto;
+    padding: 1rem 1.1rem;
+    font-family: var(--mono);
+    font-size: 0.9rem;
+    line-height: 1.55;
+    color: var(--green);
+    scrollbar-width: thin;
+    scrollbar-color: #333 #0d0d0d;
+  }
+  #consoleOutput::-webkit-scrollbar { width: 8px; }
+  #consoleOutput::-webkit-scrollbar-thumb { background: #333; border-radius: 4px; }
+  .line { white-space: pre-wrap; word-wrap: break-word; margin-bottom: 0.35rem; }
+  .line-cmd { color: #cfcfcf; }
+  .line-sys { color: var(--amber); }
+  .line-error { color: var(--red); }
+  .line-room { color: #7dffb0; font-weight: bold; }
+  .line-item { color: #7ddfff; }
+  .line-title { color: var(--amber); font-weight: bold; }
+  .cursor-blink { display: inline-block; width: 0.55em; background: var(--green); animation: blink 0.9s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  .input-line {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.65rem 1.1rem;
+    border-top: 1px solid var(--border);
+    background: #111;
+  }
+  .input-line .prompt {
+    font-family: var(--mono);
+    color: var(--amber);
+    font-weight: bold;
+    font-size: 1rem;
+  }
+  #cmdInput {
+    flex: 1;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: var(--green);
+    font-family: var(--mono);
+    font-size: 0.95rem;
+    caret-color: var(--green);
+  }
+  #cmdInput::placeholder { color: #3f5f3f; }
+
+  /* ---------- Sidebar ---------- */
+  .sidebar { display: flex; flex-direction: column; gap: 1rem; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 1rem 1.1rem;
+  }
+  .card h2 {
+    margin: 0 0 0.75rem;
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+  }
+  .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+  .stat {
+    background: #1d1d1d;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.7rem 0.85rem;
+    text-align: center;
+  }
+  .stat .stat-value {
+    font-size: 1.6rem;
+    font-weight: 700;
+    font-family: var(--mono);
+    color: var(--amber);
+    line-height: 1.1;
+  }
+  .stat .stat-label { font-size: 0.72rem; color: var(--muted); margin-top: 0.25rem; }
+
+  #inventoryList { list-style: none; margin: 0; padding: 0; }
+  #inventoryList li {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.45rem 0.55rem;
+    margin-bottom: 0.35rem;
+    background: #1d1d1d;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-size: 0.87rem;
+    color: var(--green);
+    font-family: var(--mono);
+  }
+  #inventoryList li.empty {
+    background: transparent;
+    border-style: dashed;
+    color: var(--muted);
+    font-family: var(--sans);
+    font-style: italic;
+  }
+
+  footer {
+    text-align: center;
+    color: #555;
+    font-size: 0.75rem;
+    padding: 1.5rem 1rem 2rem;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo-mark" aria-hidden="true">
+    <svg width="34" height="34" viewBox="0 0 34 34" fill="none">
+      <rect x="2" y="2" width="30" height="30" rx="6" fill="#111" stroke="#ffb000" stroke-width="2"/>
+      <path d="M10 24 L17 8 L24 24" stroke="#00ff00" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      <line x1="12.5" y1="19" x2="21.5" y2="19" stroke="#00ff00" stroke-width="2.4" stroke-linecap="round"/>
+    </svg>
+  </div>
+  <div class="title-block">
+    <h1>The Local Dungeon</h1>
+    <p>A pocket-sized text adventure beneath the village square.</p>
+  </div>
+  <div class="header-spacer"></div>
+  <button id="resetBtn" type="button">
+    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+      <path d="M13.7 1.5v3.2h-3.2" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    Reset Game
+  </button>
+</header>
+
+<main>
+  <section class="hero">
+    <p>Every village has a dungeon, and yours is no exception — barely. A narrow stair behind the old well descends past six modest chambers, one lever, and one very smug-looking golden coin. The elders said not to go down there. You went down anyway. Find every treasure, pull the lever, and see what waits in the impossible garden below.</p>
+  </section>
+
+  <details class="howto">
+    <summary>
+      <svg class="chevron" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+        <path d="M4 2 L8 6 L4 10" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      How to Play — Available Commands
+    </summary>
+    <div class="howto-body">
+      <ul>
+        <li><code>look</code> or <code>l</code> — survey the current room</li>
+        <li><code>go north</code> or <code>n</code> / <code>s</code> / <code>e</code> / <code>w</code> — travel through exits</li>
+        <li><code>take item</code> (or <code>grab</code>, <code>get</code>) — pick something up</li>
+        <li><code>drop item</code> — leave an item behind</li>
+        <li><code>examine item</code> (or <code>x</code>, <code>inspect</code>) — look closer</li>
+        <li><code>use item</code> (or <code>pull</code>, <code>press</code>) — interact with the world</li>
+        <li><code>inventory</code> or <code>inv</code> — check what you carry</li>
+        <li><code>clear</code> — wipe the console screen</li>
+        <li><code>&uarr;</code> / <code>&darr;</code> — cycle through previous commands</li>
+      </ul>
+    </div>
+  </details>
+
+  <div class="dashboard">
+    <div class="console" id="consolePanel">
+      <div class="console-bar">
+        <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+        <span class="bar-title">dungeon@village: ~/descend</span>
+        <button id="skipBtn" type="button">Skip &raquo;</button>
+      </div>
+      <div id="consoleOutput" aria-live="polite"></div>
+      <div class="input-line">
+        <span class="prompt">&gt;</span>
+        <input id="cmdInput" type="text" autocomplete="off" spellcheck="false"
+               placeholder="type a command... (try 'look')" aria-label="Command input">
+      </div>
+    </div>
+
+    <aside class="sidebar">
+      <div class="card">
+        <h2>
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M2 14 L6 2 L10 14" stroke="#ffb000" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+            <line x1="3.5" y1="10" x2="8.5" y2="10" stroke="#ffb000" stroke-width="1.6" stroke-linecap="round"/>
+          </svg>
+          Stats
+        </h2>
+        <div class="stats-grid">
+          <div class="stat">
+            <div class="stat-value" id="movesStat">0</div>
+            <div class="stat-label">Moves Made</div>
+          </div>
+          <div class="stat">
+            <div class="stat-value" id="itemsStat">0</div>
+            <div class="stat-label">Items Found</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M3 6 h10 l-1 8 h-8 z" stroke="#ffb000" stroke-width="1.6" fill="none" stroke-linejoin="round"/>
+            <path d="M5.5 6 V4 a2.5 2.5 0 0 1 5 0 V6" stroke="#ffb000" stroke-width="1.6" fill="none"/>
+          </svg>
+          Inventory
+        </h2>
+        <ul id="inventoryList">
+          <li class="empty">Inventory is empty.</li>
+        </ul>
+      </div>
+    </aside>
+  </div>
+</main>
+
+<footer>The Local Dungeon &mdash; runs entirely in your browser. No downloads, no scrolls of payment.</footer>
+
+<script>
+"use strict";
+
+/* ============================ Data Model ============================ */
+
+class Item {
+  constructor(id, name, description) {
+    this.id = id;
+    this.name = name;
+    this.description = description;
+  }
+}
+
+class Room {
+  constructor(id, name, description) {
+    this.id = id;
+    this.name = name;
+    this.description = description;
+    this.items = [];
+    this.exits = {};
+  }
+  exitList() {
+    return Object.keys(this.exits).sort().join(", ");
+  }
+}
+
+/* ============================ Typewriter Printer ============================ */
+
+class Printer {
+  constructor(outputEl, skipBtn, onTypingChange) {
+    this.out = outputEl;
+    this.skipBtn = skipBtn;
+    this.onTypingChange = onTypingChange;
+    this.queue = [];
+    this.current = null; // { div, text, i, cls }
+    this.timer = null;
+    this.typing = false;
+  }
+
+  print(text, cls) {
+    this.queue.push({ text: text, cls: cls || "" });
+    if (!this.typing) this._next();
+  }
+
+  _next() {
+    if (this.queue.length === 0) {
+      this.typing = false;
+      this.onTypingChange(false);
+      return;
+    }
+    this.typing = true;
+    this.onTypingChange(true);
+    const job = this.queue.shift();
+    const div = document.createElement("div");
+    div.className = "line " + job.cls;
+    this.out.appendChild(div);
+    this.current = { div: div, text: job.text, i: 0 };
+    this._step();
+  }
+
+  _step() {
+    if (!this.current) return;
+    const c = this.current;
+    if (c.i < c.text.length) {
+      c.div.textContent += c.text.charAt(c.i);
+      c.i++;
+      this._scroll();
+      this.timer = setTimeout(() => this._step(), 11);
+    } else {
+      this.current = null;
+      this._next();
+    }
+  }
+
+  skip() {
+    if (!this.typing) return;
+    clearTimeout(this.timer);
+    if (this.current) {
+      this.current.div.textContent = this.current.text;
+      this.current = null;
+    }
+    while (this.queue.length > 0) {
+      const job = this.queue.shift();
+      const div = document.createElement("div");
+      div.className = "line " + job.cls;
+      div.textContent = job.text;
+      this.out.appendChild(div);
+    }
+    this.typing = false;
+    this.onTypingChange(false);
+    this._scroll();
+  }
+
+  hardClear() {
+    clearTimeout(this.timer);
+    this.queue = [];
+    this.current = null;
+    this.typing = false;
+    this.out.innerHTML = "";
+    this.onTypingChange(false);
+  }
+
+  _scroll() {
+    this.out.scrollTop = this.out.scrollHeight;
+  }
+}
+
+/* ============================ Game Engine ============================ */
+
+class GameEngine {
+  constructor(printer) {
+    this.printer = printer;
+    this.items = {};
+    this.rooms = {};
+    this.reset();
+  }
+
+  reset() {
+    this._buildItems();
+    this._buildRooms();
+    this.currentRoomId = "entrance";
+    this.inventory = [];
+    this.visited = new Set(["entrance"]);
+    this.collected = new Set();
+    this.flags = {
+      lever_pulled: false,
+      armory_unlocked: false,
+      torch_lit: false,
+      garden_reached: false,
+      finale_shown: false
+    };
+    this.moves = 0;
+    this.history = [];
+    this.historyIndex = -1;
+    this.printIntro();
+  }
+
+  _buildItems() {
+    const mk = (id, name, desc) => { this.items[id] = new Item(id, name, desc); };
+    mk("rusted_key", "rusted key", "A rusted key with worn teeth. It jingles with unearned confidence.");
+    mk("lever", "iron lever", "A heavy iron lever bolted to the wall, currently pointing down. It looks like it wants to be pulled.");
+    mk("torch", "pitch torch", "A pitch-soaked torch lying on the flagstones. Its head is dry enough to light.");
+    mk("golden_coin", "golden coin", "A golden coin stamped with the profile of a forgotten king. It gleams as if polished yesterday.");
+    mk("ancient_scroll", "ancient scroll", "An ancient scroll covered in faded runes that seem to shift when you are not reading them.");
+  }
+
+  _buildRooms() {
+    const mk = (id, name, desc) => {
+      const r = new Room(id, name, desc);
+      this.rooms[id] = r;
+      return r;
+    };
+
+    const entrance = mk("entrance", "Entrance Hall",
+      "Dust motes drift in the pale light filtering through cracks in the ceiling. The entrance hall is smaller than the rumors suggested \u2014 cobwebs sag between broken pillars, and a faded banner hangs behind the stairs.");
+    entrance.items.push(this.items.rusted_key);
+    entrance.exits = {
+      north: { to: "library" },
+      east:  { to: "armory" },
+      south: { to: "garden" }
+    };
+
+    const library = mk("library", "Library",
+      "Shelves line the walls, sagging under the weight of mildewed tomes. A heavy iron lever juts out from between two shelves, and a cold draft seeps from somewhere to the west.");
+    library.items.push(this.items.lever);
+    library.exits = {
+      south: { to: "entrance" },
+      west: {
+        to: "secret",
+        lock: {
+          flag: "lever_pulled",
+          lockedMsg: "The western passage is blocked by a massive stone door. It will not budge \u2014 perhaps there is a mechanism somewhere in this room."
+        }
+      }
+    };
+
+    const armory = mk("armory", "Armory",
+      "Rusted weapon racks stand at attention along the walls, mostly empty. A single torch lies on the flagstones, and to the north a heavy iron door \u2014 firmly locked \u2014 guards the way forward.");
+    armory.items.push(this.items.torch);
+    armory.exits = {
+      west: { to: "entrance" },
+      north: {
+        to: "treasure",
+        lock: {
+          flag: "armory_unlocked",
+          key: "rusted_key",
+          lockedMsg: "A heavy iron door blocks the way north. It is firmly locked \u2014 you will need a key."
+        }
+      }
+    };
+
+    mk("treasure", "Treasure Room",
+      "A low chamber glimmering with veins of quartz in the walls. On a stone pedestal sits a single golden coin, gleaming as if polished yesterday. This is, admittedly, a modest treasure room.");
+    this.rooms.treasure.items.push(this.items.golden_coin);
+    this.rooms.treasure.exits = { south: { to: "armory" } };
+
+    mk("secret", "Secret Chamber",
+      "A hidden chamber untouched for centuries. On a marble plinth rests an ancient scroll, its runes still faintly glowing after all this time.");
+    this.rooms.secret.items.push(this.items.ancient_scroll);
+    this.rooms.secret.exits = { east: { to: "library" } };
+
+    mk("garden", "Garden",
+      "An impossible garden blooms beneath an open sky \u2014 moss, wildflowers, and the distant sound of birds. After the dark below, the air tastes sweet. You have found peace.");
+    this.rooms.garden.exits = { north: { to: "entrance" } };
+  }
+
+  get room() { return this.rooms[this.currentRoomId]; }
+
+  printIntro() {
+    const p = this.printer;
+    p.print("==============================================", "line-title");
+    p.print("        THE LOCAL DUNGEON", "line-title");
+    p.print("==============================================", "line-title");
+    p.print("You descend the creaky stairs behind the village well. The lid clatters shut above you.", "");
+    p.print("The elders said not to come down here. You came anyway.", "");
+    p.print("Type 'look' to survey your surroundings, or 'help' for a list of commands.", "line-sys");
+    p.print("", "");
+    this.describeRoom(true);
+  }
+
+  describeRoom(brief) {
+    const r = this.room;
+    const p = this.printer;
+    p.print("\u2014 " + r.name + " \u2014", "line-room");
+    p.print(r.description, "");
+    if (r.items.length > 0) {
+      const names = r.items.map(i => i.name).join(", ");
+      p.print("You see here: " + names + ".", "line-item");
+    }
+    if (!brief) {
+      p.print("Exits: " + r.exitList() + ".", "line-sys");
+    }
+  }
+
+  /* ---------------- Parser helpers ---------------- */
+
+  resolveDirection(word) {
+    const dirs = { n: "north", s: "south", e: "east", w: "west" };
+    if (dirs[word]) return dirs[word];
+    if (["north", "south", "east", "west"].includes(word)) return word;
+    // partial matches: 'no' -> north, 'wes' -> west
+    const match = ["north", "south", "east", "west"].find(d => d.startsWith(word) && word.length >= 1);
+    return match || null;
+  }
+
+  matchItemIn(items, text) {
+    text = (text || "").trim();
+    if (!text) return null;
+    const cleaned = text.replace(/^(the|a|an|some)\s+/, "");
+    for (const it of items) {
+      const name = it.name.toLowerCase();
+      if (name.includes(cleaned) || cleaned.includes(name)) return it;
+      const words = cleaned.split(/\s+/).filter(w => w.length > 2);
+      if (words.some(w => name.includes(w))) return it;
+    }
+    return null;
+  }
+
+  findItem(text) {
+    return this.matchItemIn(this.room.items, text) || this.matchItemIn(this.inventory, text);
+  }
+
+  hasItem(id) {
+    return this.inventory.some(i => i.id === id);
+  }
+
+  /* ---------------- Command dispatch ---------------- */
+
+  handle(raw) {
+    const p = this.printer;
+    p.print("> " + raw, "line-cmd");
+    const text = raw.trim().toLowerCase().replace(/\s+/g, " ");
+    if (!text) return;
+
+    const words = text.split(" ");
+    let verb = words[0];
+    let rest = words.slice(1).join(" ");
+
+    // Verb synonyms
+    const synonyms = {
+      look: ["look", "l"],
+      examine: ["examine", "x", "inspect", "check", "study"],
+      go: ["go", "move", "walk", "head", "travel"],
+      take: ["take", "grab", "get", "pick"],
+      drop: ["drop", "put"],
+      use: ["use", "pull", "push", "press", "turn", "light", "read"],
+      inventory: ["inventory", "inv", "i"],
+      help: ["help", "h", "?"],
+      clear: ["clear", "cls"]
+    };
+    let cmd = null;
+    for (const [canon, syns] of Object.entries(synonyms)) {
+      if (syns.includes(verb)) { cmd = canon; break; }
+      // partial verb match for longer inputs
+      if (!cmd && verb.length >= 3 && syns.some(s => s.startsWith(verb) || verb.startsWith(s))) { cmd = canon; break; }
+    }
+
+    // "pick up <item>"
+    if (verb === "pick" && words[1] === "up") { cmd = "take"; rest = words.slice(2).join(" "); }
+    // "look at <item>"
+    if (verb === "look" && (words[1] === "at" || words[1] === "around" || words[1] === "room")) {
+      cmd = words[1] === "at" ? "examine" : "look";
+      rest = words[1] === "at" ? words.slice(2).join(" ") : "";
+    }
+
+    // Bare direction with no verb (e.g. "n", "north")
+    if (cmd === null) {
+      const dir = this.resolveDirection(verb);
+      if (dir) { this.moveTo(dir); this.updateUI(); return; }
+      p.print("I don't understand '" + verb + "'. Type 'help' to see available commands.", "line-error");
+      this.updateUI();
+      return;
+    }
+
+    // "go <direction>" / "move <direction>"
+    if (cmd === "go" && rest) {
+      const dir = this.resolveDirection(rest.split(" ")[0]);
+      if (dir) { this.moveTo(dir); this.updateUI(); return; }
+      p.print("Go where? Try a direction like 'north' or 'n'.", "line-error");
+      this.updateUI();
+      return;
+    }
+
+    switch (cmd) {
+      case "look": this.cmdLook(); break;
+      case "examine": this.cmdExamine(rest); break;
+      case "take": this.cmdTake(rest); break;
+      case "drop": this.cmdDrop(rest); break;
+      case "use": this.cmdUse(rest); break;
+      case "inventory": this.cmdInventory(); break;
+      case "help": this.cmdHelp(); break;
+      case "clear": this.printer.hardClear(); this.updateUI(); return;
+    }
+    this.updateUI();
+  }
+
+  /* ---------------- Commands ---------------- */
+
+  moveTo(dir) {
+    const p = this.printer;
+    const exit = this.room.exits[dir];
+    if (!exit) {
+      p.print("You can't go " + dir + " from here. Exits: " + this.room.exitList() + ".", "line-error");
+      return;
+    }
+    if (exit.lock && !this.flags[exit.lock.flag]) {
+      if (exit.lock.key && this.hasItem(exit.lock.key)) {
+        this.flags[exit.lock.flag] = true;
+        p.print("You slide the " + this.items[exit.lock.key].name + " into the lock. It turns with a satisfying grind, and the way " + dir + " opens.", "line-sys");
+      } else {
+        p.print(exit.lock.lockedMsg, "line-error");
+        return;
+      }
+    }
+    this.currentRoomId = exit.to;
+    this.moves++;
+    const firstVisit = !this.visited.has(exit.to);
+    this.visited.add(exit.to);
+    this.describeRoom(!firstVisit);
+    if (exit.to === "garden" && !this.flags.garden_reached) {
+      this.flags.garden_reached = true;
+      p.print("You step out of the dungeon and into impossible daylight. Somewhere below, the Local Dungeon waits patiently for your return.", "line-sys");
+      if (this.collected.size === 5 && !this.flags.finale_shown) {
+        this.flags.finale_shown = true;
+        p.print("\u2605 TRUE ENDING \u2605 You carry the rusted key, the torch, the golden coin, the ancient scroll, and the tale of the lever. The village will talk about this for years.", "line-title");
+      }
+    }
+  }
+
+  cmdLook() {
+    this.describeRoom(false);
+  }
+
+  cmdExamine(rest) {
+    const p = this.printer;
+    if (!rest) { this.describeRoom(false); return; }
+    const item = this.findItem(rest);
+    if (!item) {
+      p.print("You see no '" + rest + "' here to examine.", "line-error");
+      return;
+    }
+    p.print(item.description, "line-item");
+  }
+
+  cmdTake(rest) {
+    const p = this.printer;
+    if (!rest) { p.print("Take what? Name an item, like 'take torch'.", "line-error"); return; }
+    if (rest.includes("lever")) {
+      p.print("The iron lever is bolted to the wall. You could 'use' or 'pull' it, though.", "line-error");
+      return;
+    }
+    const item = this.matchItemIn(this.room.items, rest);
+    if (!item) {
+      p.print("You see no '" + rest + "' here to take.", "line-error");
+      return;
+    }
+    this.room.items = this.room.items.filter(i => i !== item);
+    this.inventory.push(item);
+    this.collected.add(item.id);
+    p.print("You take the " + item.name + ".", "line-item");
+    if (this.collected.size === 5 && !this.flags.finale_shown && this.flags.garden_reached) {
+      this.flags.finale_shown = true;
+      p.print("\u2605 You have found every treasure in the Local Dungeon!", "line-title");
+    }
+  }
+
+  cmdDrop(rest) {
+    const p = this.printer;
+    if (!rest) { p.print("Drop what? Name an item, like 'drop coin'.", "line-error"); return; }
+    const item = this.matchItemIn(this.inventory, rest);
+    if (!item) {
+      p.print("You are not carrying '" + rest + "'.", "line-error");
+      return;
+    }
+    this.inventory = this.inventory.filter(i => i !== item);
+    this.room.items.push(item);
+    p.print("You drop the " + item.name + ".", "");
+  }
+
+  cmdUse(rest) {
+    const p = this.printer;
+    if (!rest) { p.print("Use what? Name an item, like 'use lever'.", "line-error"); return; }
+
+    if (rest.includes("lever")) {
+      const lever = this.room.items.find(i => i.id === "lever");
+      if (!lever) { p.print("There is no lever here.", "line-error"); return; }
+      if (this.flags.lever_pulled) {
+        p.print("The lever is already pulled. The stone door to the west stands open.", "");
+        return;
+      }
+      this.flags.lever_pulled = true;
+      p.print("You grip the iron lever and heave it upward. Gears groan somewhere in the wall, and a stone door slides open to the west with a thunderous rumble!", "line-sys");
+      return;
+    }
+    if (rest.includes("torch")) {
+      if (!this.hasItem("torch")) { p.print("You are not carrying the torch.", "line-error"); return; }
+      if (this.flags.torch_lit) { p.print("The torch is already burning merrily.", ""); return; }
+      this.flags.torch_lit = true;
+      p.print("You strike the torch head against the stone. It flares to life, casting dancing shadows on the walls.", "line-sys");
+      return;
+    }
+    if (rest.includes("key")) {
+      if (!this.hasItem("rusted_key")) { p.print("You are not carrying the rusted key.", "line-error"); return; }
+      p.print("The rusted key jingles in your hand. Perhaps it fits a locked door somewhere nearby \u2014 the armory, maybe?", "");
+      return;
+    }
+    if (rest.includes("coin")) {
+      if (!this.hasItem("golden_coin")) { p.print("You are not carrying the golden coin.", "line-error"); return; }
+      p.print("You hold the golden coin up to the light. The forgotten king's profile seems faintly pleased with itself.", "");
+      return;
+    }
+    if (rest.includes("scroll")) {
+      if (!this.hasItem("ancient_scroll")) { p.print("You are not carrying the ancient scroll.", "line-error"); return; }
+      p.print("You unroll the ancient scroll. The runes rearrange themselves into a single word you almost understand: 'congratulations'.", "");
+      return;
+    }
+    p.print("You can't figure out how to use '" + rest + "'.", "line-error");
+  }
+
+  cmdInventory() {
+    const p = this.printer;
+    if (this.inventory.length === 0) {
+      p.print("You are carrying nothing but lint and optimism.", "");
+      return;
+    }
+    p.print("You are carrying: " + this.inventory.map(i => i.name).join(", ") + ".", "line-item");
+  }
+
+  cmdHelp() {
+    const p = this.printer;
+    p.print("Available commands:", "line-sys");
+    p.print("  look / l .............. survey the room", "");
+    p.print("  go north / n, s, e, w . travel through exits", "");
+    p.print("  take <item> ........... grab / get also work", "");
+    p.print("  drop <item> ........... leave an item behind", "");
+    p.print("  examine <item> ........ x / inspect also work", "");
+    p.print("  use <item> ............ pull / press also work", "");
+    p.print("  inventory / inv ....... check what you carry", "");
+    p.print("  clear ................. wipe the console", "");
+    p.print("Tip: the Up and Down arrow keys cycle through your previous commands.", "line-sys");
+  }
+
+  /* ---------------- UI sync ---------------- */
+
+  updateUI() {
+    if (this.onUpdate) this.onUpdate(this);
+  }
+}
+
+/* ============================ Wiring ============================ */
+
+const outputEl = document.getElementById("consoleOutput");
+const skipBtn = document.getElementById("skipBtn");
+const inputEl = document.getElementById("cmdInput");
+const consolePanel = document.getElementById("consolePanel");
+const resetBtn = document.getElementById("resetBtn");
+const movesStat = document.getElementById("movesStat");
+const itemsStat = document.getElementById("itemsStat");
+const inventoryList = document.getElementById("inventoryList");
+
+const printer = new Printer(outputEl, skipBtn, (isTyping) => {
+  skipBtn.classList.toggle("visible", isTyping);
+});
+
+const engine = new GameEngine(printer);
+
+engine.onUpdate = (g) => {
+  movesStat.textContent = g.moves;
+  itemsStat.textContent = g.collected.size;
+  inventoryList.innerHTML = "";
+  if (g.inventory.length === 0) {
+    const li = document.createElement("li");
+    li.className = "empty";
+    li.textContent = "Inventory is empty.";
+    inventoryList.appendChild(li);
+  } else {
+    for (const item of g.inventory) {
+      const li = document.createElement("li");
+      li.innerHTML =
+        '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">' +
+        '<path d="M3 6 h10 l-1 8 h-8 z" stroke="#00ff00" stroke-width="1.6" fill="none" stroke-linejoin="round"/>' +
+        '<path d="M5.5 6 V4 a2.5 2.5 0 0 1 5 0 V6" stroke="#00ff00" stroke-width="1.6" fill="none"/>' +
+        "</svg>";
+      li.appendChild(document.createTextNode(item.name));
+      inventoryList.appendChild(li);
+    }
+  }
+};
+engine.updateUI();
+
+/* Input handling + command history */
+inputEl.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    const raw = inputEl.value;
+    inputEl.value = "";
+    if (raw.trim()) {
+      engine.history.push(raw.trim());
+      engine.historyIndex = engine.history.length;
+      engine.handle(raw);
+    }
+  } else if (e.key === "ArrowUp") {
+    e.preventDefault();
+    if (engine.history.length === 0) return;
+    engine.historyIndex = Math.max(0, engine.historyIndex - 1);
+    inputEl.value = engine.history[engine.historyIndex];
+    setTimeout(() => inputEl.setSelectionRange(inputEl.value.length, inputEl.value.length), 0);
+  } else if (e.key === "ArrowDown") {
+    e.preventDefault();
+    if (engine.history.length === 0) return;
+    engine.historyIndex = Math.min(engine.history.length, engine.historyIndex + 1);
+    inputEl.value = engine.historyIndex === engine.history.length ? "" : engine.history[engine.historyIndex];
+  }
+});
+
+/* Click console: skip typing, then focus input */
+consolePanel.addEventListener("click", (e) => {
+  if (printer.typing) {
+    printer.skip();
+  }
+  if (e.target !== skipBtn) {
+    inputEl.focus();
+  }
+});
+
+skipBtn.addEventListener("click", (e) => {
+  e.stopPropagation();
+  printer.skip();
+  inputEl.focus();
+});
+
+/* Reset without page refresh */
+resetBtn.addEventListener("click", () => {
+  printer.hardClear();
+  engine.reset();
+  engine.updateUI();
+  inputEl.value = "";
+  inputEl.focus();
+});
+
+inputEl.focus();
+</script>
+</body>
+</html>

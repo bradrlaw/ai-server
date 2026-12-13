@@ -9,6 +9,9 @@ To record design scores, edit each run's `outputs/<label>/scores.json`
 | Model | Weights | Objective | Decode t/s | TTFT | Compl. tok | Output | MTP | Finish |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | :--: | :--: |
 | `chat` | Qwen3.6-35B-A3B-UD-Q6_K.gguf | 41/41 | 127.7 | 1212 ms | 11256 | 37613 B | on 86% | stop |
+| `qwen4` | Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf | 41/41 | 118.8 | 468 ms | 12181 | 32335 B | on 81% | stop |
+| `qwen4` | Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf | 41/41 | 117.9 | 469 ms | 13034 | 31387 B | on 80% | stop |
+| `qwen4` | Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf | 41/41 | 115.6 | 495 ms | 14896 | 33372 B | on 78% | stop |
 | `flash` | Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf | 41/41 | 73.6 | 5228 ms | 17327 | 41353 B | on 73% | stop |
 | `big` | Qwen3.8-27B-UD-Q8_K_XL.gguf | 41/41 | 42.6 | 1416 ms | 10438 | 33332 B | on 85% | stop |
 | `big` | Qwen3.8-27B-UD-Q8_K_XL.gguf | 41/41 | 41.2 | 1416 ms | 11979 | 33967 B | on 81% | stop |
@@ -38,6 +41,9 @@ To record design scores, edit each run's `outputs/<label>/scores.json`
 | Model | Architecture | Completeness | Parser robustness | Interaction/UX | Visual polish | Design | Notes |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
 | `chat` | · | · | · | · | · | — |  |
+| `qwen4` | · | · | · | · | · | — |  |
+| `qwen4` | · | · | · | · | · | — |  |
+| `qwen4` | · | · | · | · | · | — |  |
 | `flash` | · | · | · | · | · | — |  |
 | `big` | · | · | · | · | · | — |  |
 | `big` | · | · | · | · | · | — |  |
@@ -65,4 +71,4 @@ To record design scores, edit each run's `outputs/<label>/scores.json`
 Axes (see this test's `README.md` for what each measures): Architecture, Completeness, Parser robustness, Interaction/UX, Visual polish.
 `·` = not yet scored.
 
-_Last generated 2026-10-27T07:48:16+00:00._
+_Last generated 2026-12-13T09:28:54+00:00._

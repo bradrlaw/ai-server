@@ -1,0 +1,130 @@
+# ADR-0042: Qwen4-35B-A3B evaluation: trial it as the `chat` slot
+
+- **Status:** Accepted (evaluation result). Recommends a live trial as `chat`. Production is **unchanged**.
+- **Date:** 2026-12-13
+- **Deciders:** @bradrlaw (+ Copilot CLI)
+
+## Context
+Qwen released the Qwen4 family on 2026-12-03. **Qwen4-35B-A3B** is the only open-weight model so far.
+Qwen4-27B is announced but not on Hugging Face, and Qwen4-Max is API-only. The owner asked how the
+35B-A3B compares with all three of our general slots: `chat` (Qwen3.6-35B-A3B), `coding` (Qwen3.8-27B)
+and `flash` (Qwen3.8-Flash-Next on Strata, [ADR-0032](0032-qwen3.8-flash-next-strata-evaluation.md)).
+
+The model:
+- Architecture `qwen4exp`, the same family as Flash-Next: Gated DeltaNet plus Qwen Sparse Attention,
+  hyper-connections, and 256 experts (about 3B active per token).
+- A 20B-parameter n-gram "engram" table (per-layer token embedding, kept in host RAM), plus a built-in
+  MTP head, vision, 1M context and the Apache-2.0 licence.
+- Thinking is on by default. `reasoning_effort` takes `xhigh`, `high` (default), `low` or `off`.
+
+Constraints:
+- **Quant policy:** Q4_K_XL/Q4_K_M or Q8 only, so the candidate is **unsloth UD-Q4_K_XL** (24.7 GB main shard
+  plus an 11.5 GB engram shard). Q8_0 (38.2 GB plus 21.8 GB) does not fit one V100 and was not tested.
+- **llama.cpp version:** production llama.cpp (b11819) is about 1,400 commits older than the Qwen4 fixes
+  upstream, so a separate build was used.
+
+## Method
+- **Build:** upstream llama.cpp b13237 (`e985837fb`) in its own clone, `src/llama.cpp-qwen4`, with the
+  production arch list. The production `src/llama.cpp` was not touched.
+- **Hardware:** one V100 (idx2) with `chat` unloaded. Context 192K, q8_0 KV and ub 2048.
+  - `--load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU` keeps the engram in RAM.
+  - Built-in MTP draft (`--spec-type draft-mtp --spec-draft-n-max 2`).
+  - Exact command: `docs/data/qwen4-35b-a3b-20261213/harness/serve.sh`.
+- **Harness:** the same one used for the baselines:
+  - `flash-bench.py` speed / prompt / needle;
+  - GSM8K n=100 via `lm-eval-run.sh`;
+  - the five `evals/` code tasks × 3 runs (temp 0.7, top_p 0.95, top_k 20, 32K max tokens);
+  - the 30-call tool suite.
+- **Baselines:** `chat` and `coding` were re-measured the same day through llama-swap on production b11819.
+  `flash` numbers come from ADR-0032.
+
+## Results
+
+| | Qwen4-35B-A3B Q4_K_XL | `chat` Qwen3.6-35B-A3B | `coding` Qwen3.8-27B | `flash` (Strata, 2× V100) |
+|---|---|---|---|---|
+| GPUs | 1× V100 | 1× V100 | 1× V100 | 2× V100 |
+| Context that fits | **192K** (256K at ub 512) | 96K | 160K | 512K (1M tested) |
+| Decode short / code (tok/s) | 113 / 120 | 122 / 148 | 43 / 57 | 72-78 / 94 |
+| Prefill at 8K / 32K / 87K (tok/s) | **2,363 / 2,296 / 1,610** | 1,126 / 1,006 / 794 | 939 / 770 / 526 | about 1.0-1.5K |
+| GSM8K n=100 (strict / flexible) | 0.99 / 0.99 | 0.99 / 0.99 | 0.92 / 0.99 | 0.99 / 0.99 |
+| Code evals, 4 non-dungeon tasks | 11 of 12 runs at 100% | 3 of 4 (1 run each) | 3 of 4 (1 run each) | 10 of 12 |
+| Code eval, dungeon (32K cap) | **0 of 3** at `high`; 3 of 3 at `low` | 1 of 1 | 1 of 1 | 2 of 3 |
+| Tool-call suite | 29/30 | 29/30 | 30/30 | 30/30 |
+| Real-text needles | 8/9 (30K-146K) | not run | not run | 11/12 (128K-500K) |
+| Mean completion tokens, code evals | 17.2K | 12.9K | 12.3K | 13.0K |
+
+Notes:
+- **MTP depth:** decode without MTP is 77/78 tok/s. n-max 1 gives 96/106, n-max 2 gives 113/120,
+  and n-max 3 gives 112/132. n-max 2 is the better all-round setting; n-max 3 helps only on code.
+- **Long context:** decode falls to 50 tok/s at 175K (prefill 1,088 tok/s, TTFT 161 s).
+  - Sparse attention likely runs dense on sm_70, as with Flash-Next.
+  - VRAM is 28.7 GB at 128K and 30.7 GB at 192K. 256K needs `--ubatch-size 512` (29.8 GB).
+- **Dungeon:** at the default `high` effort, all three runs spent their 32K tokens thinking (80-125K
+  characters) and were cut off before finishing the file.
+  - At `reasoning_effort=low`, 3 of 3 runs scored 100% using 14-20K tokens.
+  - At `high` with a 64K budget, 2 of 2 scored 100% using 31-47K tokens.
+  - So this is token cost, not capability.
+- **Other misses:**
+  - Logic r2 (91.7%) is the same checker keyword miss that Flash had.
+  - The tool miss used `run_shell` to write a file instead of `write_file`.
+  - The needle miss (90K, depth 0.1) is a "cannot provide the passphrase" refusal: the same
+    prompt-injection defence seen with Flash-Next, not a retrieval failure.
+- **Smoke tests:** thinking on and off, a tool call and vision (mmproj-F16) all passed.
+
+## Decision
+**Qwen4-35B-A3B is the recommended candidate for the `chat` slot, pending a live trial.** It matches
+or beats `chat` on every quality test so far. It has about 2× the prefill speed and twice the context on the same
+single V100, at about 10-20% lower decode. It does not replace:
+- `coding`: Qwen4 is about 2.5× faster and scored as well here, but the 27B dense model is still the
+  long-session coding baseline until a real-workload trial says otherwise;
+- `flash`: still the only slot past about 200K context.
+
+Nothing is wired into production by this ADR. The trial needs these steps, each approved by the owner:
+1. **Upgrade production llama.cpp** to a build with the Qwen4 fixes, with the same A/B process as ADR-0030.
+   - Build in a separate clone.
+   - Re-measure `coding`, `chat` and `small` with the real slot flags.
+   - Keep `build.b9850-golden` for rollback.
+2. **Add a Qwen4 entry** to `config/llama-swap.base.yaml` (idx2, 192K, flags as in `serve.sh`) and a
+   matching `docker/litellm/config.yaml` entry.
+   - Trial it under its own name first, then swap it in as `chat`.
+   - The `heavy-coding` and `agentic` overlays size `chat` pools; re-fit those.
+3. **Default effort:** set `reasoning_effort` to `low` or `medium` for the slot, as the Qwen3.8 slots
+   are pinned to `medium`. At `high`, long code tasks run past a 32K budget.
+
+## Consequences
+- **Positive:**
+  - It's faster to first token on long prompts and has twice the context of today's `chat` on the same card.
+  - Quality is equal on GSM8K, tools and the code tasks.
+  - The licence is Apache-2.0.
+  - Vision is built in, with the same mmproj approach as `chat`.
+- **Negative / trade-offs:**
+  - It uses more thinking tokens at the default effort (about 17K vs 13K on the code tasks).
+  - Decode is 10-20% lower than `chat`.
+  - The engram needs about 11.5 GB of host RAM per loaded copy (mmap; page cache).
+  - It needs the production llama.cpp upgrade first.
+- **Watch:**
+  - **Disabling thinking:** llama-server injects `enable_thinking=true`, so passing
+    `chat_template_kwargs {"reasoning_effort": "off"}` fails with HTTP 500 ("Conflicting thinking settings").
+    Use `{"enable_thinking": false}`. The LiteLLM `custom_hooks.py` thinking-off path (Open WebUI
+    `### Task:` calls) must send that form for this model. Top-level `reasoning_effort` (`low`, `xhigh`)
+    is accepted.
+  - The server warns that reasoning-preserve is enabled (`preserve_thinking` defaults to on in the
+    template). Watch long multi-turn chats for context growth.
+  - Long-context decode falls to about 50 tok/s at 175K.
+  - **Not tested:**
+    - concurrency (P>1);
+    - a Copilot BYOK agent session;
+    - a Q8 build (it would need both V100s);
+    - the Q8_0 engram swap (`--ple`; Unsloth reports about 6% lower KLD).
+  - **Qwen4-27B:** re-evaluate it for `coding` when its weights ship.
+
+## Alternatives considered
+- **Q8_0:** the 38.2 GB main shard doesn't fit one V100. Dual-V100 would take `coding`'s card, and it
+  wasn't tested.
+- **Replace `coding` now:** it's faster with equal scores, but the evidence is short single-turn tasks.
+  Wait for the trial and Qwen4-27B.
+- **Do nothing:** `chat` works, but Qwen4 gives 2× prefill and 2× context for free on the same card.
+
+Data and harness: `docs/data/qwen4-35b-a3b-20261213/`, GSM8K in `docs/data/lm-eval/qwen4-gsm8k-20261213/`,
+code-eval outputs `evals/*/outputs/qwen4-*`. The tool suite is `scripts/flash-eval/toolcall-strata.py`
+pointed at `:8095`. Write-up: [benchmarking.md](../benchmarking.md#qwen4-35b-a3b-vs-chat-coding-and-flash-2026-12-13).
