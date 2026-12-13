@@ -88,10 +88,12 @@ Nothing is wired into production by this ADR. The trial needs these steps, each 
    - Keep `build.b9850-golden` for rollback.
 2. **Add a Qwen4 entry** to `config/llama-swap.base.yaml` (idx2, 192K, flags as in `serve.sh`) and a
    matching `docker/litellm/config.yaml` entry.
+   **Done 2026-12-13** as the `qwen4` slot (see the addendum below).
    - Trial it under its own name first, then swap it in as `chat`.
    - The `heavy-coding` and `agentic` overlays size `chat` pools; re-fit those.
 3. **Default effort:** set `reasoning_effort` to `low` or `medium` for the slot, as the Qwen3.8 slots
    are pinned to `medium`. At `high`, long code tasks run past a 32K budget.
+   **Done 2026-12-13:** pinned to `low`. The template has no `medium`.
 
 ## Consequences
 - **Positive:**
@@ -119,6 +121,39 @@ Nothing is wired into production by this ADR. The trial needs these steps, each 
     - a Q8 build (it would need both V100s);
     - the Q8_0 engram swap (`--ple`; Unsloth reports about 6% lower KLD).
   - **Qwen4-27B:** re-evaluate it for `coding` when its weights ship.
+
+## Addendum 2026-12-13: `qwen4` slot live (trial)
+- **Slot:** `qwen4` in `config/llama-swap.base.yaml`, with the eval flags. It runs on idx2 with 192K
+  context and built-in MTP; the engram is mmapped in host RAM.
+  - Matrix var `q`, set `q4: (c | x | w) & q & (f | fu)`: it replaces `chat` on idx2, and they evict
+    each other like `gemma-26b`.
+  - No `ttl`, and no mode overlay touches it. `daily`/`heavy-coding` still warm `chat`, and
+    `agentic` warms `gemma-26b`.
+  - It's exposed through LiteLLM as `qwen4`, so Open WebUI lists it automatically. `qwen4@high` etc.
+    select an effort per request.
+- **Effort pin:** `--reasoning-effort low` (b13237 server flag). The template accepts only `xhigh`, `high`
+  (its default), `low` and `off`; `medium` raises "Unexpected reasoning effort" (HTTP 500).
+- **Thinking off:** the template raises "Conflicting thinking settings" if `enable_thinking=false`
+  arrives with any effort other than `off`, and the pinned `low` counts.
+  - `docker/litellm/custom_hooks.py` therefore adds `reasoning_effort: "none"` whenever
+    `enable_thinking` is false (Open WebUI `### Task:` calls or the caller). llama-server then drops
+    the pinned effort.
+  - Clients that call llama-swap `:9090` directly must send `reasoning_effort: "none"` instead of
+    the kwarg.
+  - Regression check on `chat`, `coding` and `small` via LiteLLM: default, kwarg off, task marker and
+    `@low` all OK, with no reasoning on the off paths.
+- **Live checks (2026-12-13):**
+  - default `low`, `@high`/`@xhigh`/`@none`, thinking off (kwarg and task marker) and vision via a
+    localhost `image_url` all OK via `:9090` and `:4000`;
+  - tool suite 30/30 (mean 1.0 s);
+  - with `coding` + `small` co-resident: idx2 30.8 GB, idx1 31.4 GB.
+- **Integration:**
+  - `comfyui-open`/`comfyui-qwen` (idx1) keep `qwen4` loaded on generate (PR #99 branch).
+  - `comfyui-secure` (idx2) unloads it and warms `chat` back afterwards.
+  - Added to `scripts/copilot-byok.sh` (prompt 147456 + output 32768, efforts none/high/xhigh,
+    vision) and to the aichat example.
+- **Still to do:** run it in real chats; then decide whether to swap it in as `chat` and re-fit the
+  `heavy-coding`/`agentic` pools.
 
 ## Alternatives considered
 - **Q8_0:** the 38.2 GB main shard doesn't fit one V100. Dual-V100 would take `coding`'s card, and it

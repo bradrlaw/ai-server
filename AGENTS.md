@@ -104,7 +104,8 @@ Read this first, then the detailed docs:
   `llama-swap-mode` MCP (`set_mode`). `list` / `current` / `show <mode>` to inspect.
 - **Model roster** (see `config/llama-swap.base.yaml` for exact args): `coding` (Qwen3.8-27B Q6_K
   **+ MTP** self-spec decode, 160k ctx, idx1), `chat` (Qwen3.6-35B-A3B MoE UD-Q6_K **+ MTP**, 96k
-  ctx, idx2), `big` (Qwen3.8-27B UD-Q8_K_XL **+ MTP**, dual-V100, 256k), `small` + `small-uncensored`
+  ctx, idx2), `qwen4` (Qwen4-35B-A3B UD-Q4_K_XL **+ MTP**, 192k ctx, idx2 — `chat` trial,
+  evicts it; ADR-0042), `big` (Qwen3.8-27B UD-Q8_K_XL **+ MTP**, dual-V100, 256k), `small` + `small-uncensored`
   (dense Gemma-4-12B QAT on the idx0 Titan X stopgap, non-reasoning, MTP disabled — was the
   Gemma-4-26B-A4B MoE on the P100; `small` was named `fast` until 2026-08-24), `coder-next`
   (Qwen3-Coder-Next, dual-V100, loaded on demand from the cold tier), `gemma-31b`/`gemma-26b`
@@ -112,6 +113,9 @@ Read this first, then the detailed docs:
   Most Qwen3 models are **reasoning** models (thinking phase) — give generous `max_tokens`.
   The Qwen3.8 `coding`/`big` slots are pinned to `reasoning_effort=medium` in the base config
   (the template default `xhigh` balloons to 40k+ reasoning tokens on codegen and truncates).
+  `qwen4` is pinned to `low` (its template has no `medium`). Turn its thinking off with
+  `reasoning_effort: "none"`: `enable_thinking: false` plus the pin gives HTTP 500. The LiteLLM hook
+  adds `"none"` for you.
 
 ## Testing a config change
 - llama-swap runs with `-watch-config` (auto-reloads YAML). Edit `config/llama-swap.base.yaml`,

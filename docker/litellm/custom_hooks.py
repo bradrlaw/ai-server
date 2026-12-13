@@ -32,7 +32,10 @@ False`` so the task is answered directly, with no thinking phase. This keeps
 tasks on the user's chosen model (no task-model routing, no model swap) and
 preserves all Open WebUI features — it only removes the wasteful reasoning on
 these throwaway prompts. The kwarg is a harmless no-op for non-Qwen templates
-(Jinja ignores unused context variables).
+(Jinja ignores unused context variables). Whenever ``enable_thinking`` ends up
+false (task or caller), the hook also sends ``reasoning_effort: "none"`` so a
+server-pinned effort is dropped: Qwen4's template rejects ``enable_thinking=false``
+with any effort but ``off`` (ADR-0042).
 
 sanitize_schemas_for_llama_grammar
 ----------------------------------
@@ -286,6 +289,25 @@ def _apply_reasoning_effort(data):
     data["allowed_openai_params"] = allowed
 
 
+def _align_effort_with_thinking_off(data):
+    """enable_thinking=false plus a pinned effort (qwen4's --reasoning-effort low) makes
+    Qwen4's template raise "Conflicting thinking settings" (HTTP 500). A body
+    reasoning_effort "none" makes llama-server drop the pinned effort; other
+    templates just lose an unused kwarg."""
+    kwargs = data.get("chat_template_kwargs")
+    if not (isinstance(kwargs, dict) and kwargs.get("enable_thinking") is False):
+        return
+    allowed = data.get("allowed_openai_params")
+    allowed = list(allowed) if isinstance(allowed, list) else []
+    # A body effort only reaches the server if allowed (else drop_params strips it).
+    if "reasoning_effort" in allowed and data.get("reasoning_effort") not in (None, "none", "off"):
+        return  # explicit caller conflict: leave it for the server to report
+    data["reasoning_effort"] = "none"
+    if "reasoning_effort" not in allowed:
+        allowed.append("reasoning_effort")
+    data["allowed_openai_params"] = allowed
+
+
 class AIServerHooks(CustomLogger):
     async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):
         try:
@@ -318,6 +340,7 @@ class AIServerHooks(CustomLogger):
                 # Don't override an explicit caller-provided value.
                 kwargs.setdefault("enable_thinking", False)
                 data["chat_template_kwargs"] = kwargs
+            _align_effort_with_thinking_off(data)
         except Exception:
             # Never break a request from a sanitizer bug — fall through untouched.
             pass
