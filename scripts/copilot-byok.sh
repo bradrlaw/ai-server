@@ -23,8 +23,8 @@
 # Legacy single-model env-var mode: COPILOT_BYOK_LEGACY=1 copilot-byok.sh (used automatically
 #   when the installed CLI predates providers.json, e.g. 1.0.75). COPILOT_BIN=<path> picks the CLI.
 #
-# Models: coding (default), chat, big, flash, coder-next, small, small-uncensored, gemma-31b,
-# gemma-26b, chat-uncensored-q6. Flash-Next:  COPILOT_MODEL=flash copilot-byok.sh
+# Models: coding (default), chat, big, flash, small, small-uncensored, gemma-31b, gemma-26b,
+# chat-uncensored-q6. Flash-Next (the long-running agentic coder, ADR-0044):  COPILOT_MODEL=flash copilot-byok.sh
 #   (first request cold-loads ~90 s and evicts coding/chat/big; any later request for those evicts flash)
 set -euo pipefail
 
@@ -43,7 +43,6 @@ BASE_URL="${AISERVER_BASE_URL:-${COPILOT_PROVIDER_BASE_URL:-http://127.0.0.1:400
 #     chat       196608  reasoning  (Qwen4-35B-A3B UD-Q4_K_XL + MTP, idx2, vision; effort low; ADR-0042)
 #     big        262144  reasoning  (Qwen3.8-27B UD-Q8_K_XL + MTP, dual-V100, q8 KV)
 #     flash      524288  reasoning  (Qwen3.8-Flash-Next 125B MoE on Strata, 512K, vision; ADR-0033)
-#     coder-next 262144 total / 131072 per slot  (--parallel 2, NON-thinking, agentic, ~77 t/s)
 #     small      32768   NON-thinking (Gemma-4-12B dense on the idx0 Titan X stopgap; small-uncensored same)
 #     gemma-31b / gemma-26b / chat-uncensored-q6   131072  (comparison / uncensored chat)
 budget_for() {
@@ -51,11 +50,6 @@ budget_for() {
   coding)     def_prompt=114688; def_output=32768 ;;   # 147456 <= 163840 (~16k spare); 3.8 ctx dropped 184320->163840
   chat)       def_prompt=147456; def_output=32768 ;;   # 180224 <= 196608 (~16k spare); Qwen4 since 2026-12-13
   big)        def_prompt=163840; def_output=32768 ;;
-  # coder-next runs --parallel 2, so each slot is 131072, NOT the full 262144.
-  # Keep prompt + output within one slot: 98304 + 32768 = 131072.
-  # NOTE: coder-next weights live on the bulk cold tier (2026-08-18), so the FIRST
-  # request after idle eviction (ttl 300) blocks ~5min on the 49.6GB HDD read.
-  coder-next) def_prompt=98304;  def_output=32768 ;;
   # flash uses BOTH V100s and evicts coding/chat/big (a 1.5-2 min swap each way); small on
   # idx0 coexists. Prefill is ~900 tok/s at depth, so a full 512K prompt takes ~10 min to first
   # token: the prompt budget is capped well below ctx so Copilot compacts earlier. Raise
@@ -95,7 +89,7 @@ budget_for() {
 #          ask for a multi-model review ("...using the coding model and the chat model").
 #          PROVEN live 2026-07-18: parallel coding(idx1)+chat(idx2) reviewers. BUT do NOT
 #          expose the plan-build MCP to such a session (COPILOT_PLAN_BUILD_MCP=0) — it's
-#          serial and swaps big/coder-next onto both V100s, evicting the reviewers' models.
+#          serial and swaps big/flash onto both V100s, evicting the reviewers' models.
 export SEARCH_SUBAGENT_MODEL="${SEARCH_SUBAGENT_MODEL-small}"
 
 # Server-side default effort per model (config/llama-swap.base.yaml, config/strata/flash.json)
@@ -122,7 +116,7 @@ vision_for() {
     *) echo false ;;
   esac
 }
-MODELS="coding chat big flash coder-next small small-uncensored gemma-31b gemma-26b chat-uncensored-q6"
+MODELS="coding chat big flash small small-uncensored gemma-31b gemma-26b chat-uncensored-q6"
 
 # COPILOT_MODEL may be a base model (flash) or an effort entry (flash-low); split it.
 sel_model="$COPILOT_MODEL"; sel_base="$COPILOT_MODEL"; sel_effort=""
@@ -135,8 +129,8 @@ case " $MODELS " in
      done ;;
 esac
 
-# NOTE: the plan-build MCP is serial and swaps big/coder-next onto both V100s, which evicts
-# `flash`. With COPILOT_MODEL=flash, consider COPILOT_PLAN_BUILD_MCP=0.
+# NOTE: the plan-build MCP is serial and plans with `big`, which evicts `flash` (the default
+# implementer then reloads it, ~90 s each way). With COPILOT_MODEL=flash, consider COPILOT_PLAN_BUILD_MCP=0.
 # Register the plan-build MCP server (planner->coder pipeline) with the Copilot CLI.
 # It runs as a native HTTP service on the AI server (scripts/plan-build-mcp.service,
 # 0.0.0.0:9100), so the client needs no Python/uv — just `copilot mcp add`. The URL

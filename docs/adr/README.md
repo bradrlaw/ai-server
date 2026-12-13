@@ -60,6 +60,7 @@ sessions) don't re-litigate settled choices or lose the reasoning behind them.
 | [0041](0041-comfyui-0.48-upgrade.md) | Main ComfyUI tree (open + secure) v0.30.1 → v0.48.2, new venv, fp16 H3 node ported + tracked | Accepted |
 | [0042](0042-qwen4-35b-a3b-evaluation.md) | Qwen4-35B-A3B evaluation; promoted to `chat` 2026-12-13 (Qwen3.6-35B-A3B retired) | Accepted |
 | [0043](0043-llama-cpp-b13237-update.md) | Update llama.cpp from b11819 to b13237 (Qwen4 support, GDN prefill 3-4x, no flag changes) | Accepted |
+| [0044](0044-retire-coder-next-flash-agentic-coder.md) | Retire `coder-next`; `flash` is the long-running agentic coder and plan-build's default implementer | Accepted |
 
 ## Template
 Copy [`template.md`](template.md) for new records.

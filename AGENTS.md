@@ -96,7 +96,7 @@ Read this first, then the detailed docs:
   **gitignored**. Edit the **base**, then re-render with `llama-swap-mode.py set <mode>`.
   **LiteLLM (`docker/litellm/config.yaml`) must have a matching `model_list` entry for every model
   you want clients to see;** restart the `litellm` container after edits.
-- **Serving modes (ADR-0015):** `daily` (balanced, single-slot except `coder-next` P=2),
+- **Serving modes (ADR-0015):** `daily` (balanced, every slot single-request),
   `heavy-coding` (interactive `coding` at full ctx + sub-agent pools: `chat` P=4 and `small` P=2,
   32k ctx/slot each), and `agentic` (autonomous throughput: `coding` P=2, `gemma-26b` P=8 in
   place of `chat` on idx2, `small` P=2). Exact values: `config/modes/*.yaml`.
@@ -107,8 +107,10 @@ Read this first, then the detailed docs:
   engram, 192k ctx, vision, idx2; replaced Qwen3.6-35B-A3B 2026-12-13, ADR-0042; llama-swap alias
   `qwen4`; LiteLLM virtual `qwen4-high` = `chat` at effort high), `big` (Qwen3.8-27B UD-Q8_K_XL **+ MTP**, dual-V100, 256k), `small` + `small-uncensored`
   (dense Gemma-4-12B QAT on the idx0 Titan X stopgap, non-reasoning, MTP disabled — was the
-  Gemma-4-26B-A4B MoE on the P100; `small` was named `fast` until 2026-08-24), `coder-next`
-  (Qwen3-Coder-Next, dual-V100, loaded on demand from the cold tier), `gemma-31b`/`gemma-26b`
+  Gemma-4-26B-A4B MoE on the P100; `small` was named `fast` until 2026-08-24), `flash`
+  (Qwen3.8-Flash-Next 125B MoE UD-Q4_K_XL on the **Strata** engine, `config/strata/flash.json`,
+  dual-V100, 512k ctx, ~90 s load, ADR-0033; the long-running agentic coder and plan-build's default
+  implementer since `coder-next` was retired 2026-12-13, ADR-0044), `gemma-31b`/`gemma-26b`
   (comparison), `chat-uncensored-q6`.
   Most Qwen3 models are **reasoning** models (thinking phase) — give generous `max_tokens`.
   The Qwen3.8 `coding`/`big` slots are pinned to `reasoning_effort=medium` in the base config

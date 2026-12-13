@@ -110,7 +110,7 @@ UPS is why the server was moved off it.)
 
 - **Exact lowercase model ids** — LiteLLM is case-sensitive; `Chat` → `400 Invalid model name`.
 - **Do NOT expose the `plan-build` MCP to a review/multi-subagent session.** Its tools are
-  serial (blocking calls) and the heavy ones swap `big`/`coder-next` onto **both V100s**,
+  serial (blocking calls) and the heavy ones swap `big`/`flash` onto **both V100s**,
   evicting the `coding`/`chat` models the subagents run on (the idx0-only guard is bypassed
   by the HTTP service's `PLAN_BUILD_CALLER_GPU=idx0` fallback). Symptom: a reviewer stalls
   at ~2k generated tokens as its model is evicted mid-flight. Turn plan-build off for these
