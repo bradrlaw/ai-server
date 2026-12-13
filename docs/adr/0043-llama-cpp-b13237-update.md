@@ -98,6 +98,7 @@ Rollback copies:
   - `coding` and `big` prefill without MTP is 3–9% slower on very short prompts; it's faster at 5K+.
   - New default: **`--media-allow-private-urls` is off**, so `image_url`s that point at localhost or
     private addresses are refused. Inline base64 images (what Open WebUI sends) are unaffected.
+    *Re-enabled the same day; see the addendum below.*
   - New experimental server tools, MCP and proxy features all default to off. We enable none.
 - **Follow-ups:**
   - Rollback, if needed: `cd /srv/ai/src/llama.cpp && mv build build.bad && cp -a build.b11819-golden build`,
@@ -109,3 +110,15 @@ Rollback copies:
   `chat`/`coder-next` prefill gains on the table. The A/B showed no regression worth avoiding.
 - **Latest upstream instead of `e985837fb`:** rejected because only `e985837fb` was A/B'd and used in
   the Qwen4 evaluation.
+
+## Addendum 2026-12-13: private media URLs re-enabled
+- The owner wants `image_url` links to localhost and LAN hosts to work (b11819 never checked them),
+  so `--media-allow-private-urls` is now in the `common` macro of `config/llama-swap.base.yaml`
+  and applies to every llama.cpp slot.
+- **Trade-off (SSRF):** anyone who can reach LiteLLM `:4000` with a key, or llama-swap on loopback,
+  can make the server send GET requests to internal addresses. It's blind: a non-image reply
+  only produces a decode error. Acceptable because only the owner's family hold keys.
+  Remove the flag if keys are ever shared more widely.
+- Verified live after `set daily`: `chat`, `small` and `coding` all described a test PNG served at
+  `127.0.0.1` and at the host's LAN address, via both `:9090` and LiteLLM `:4000` (12/12; HTTP 400
+  "host is not a public address" before the change).

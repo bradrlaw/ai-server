@@ -2352,5 +2352,6 @@ Soak misses are unchanged in kind: `small`'s `repo_grep` picks `run_shell`; `cod
   `--shard` (Qwen4 engram), router-only `--models-memory-margin` / `--service-sock`. Full list:
   `flags-diff-b13237.txt`.
 - `image_url`s pointing at localhost or private addresses are now refused unless
-  `--media-allow-private-urls` is set. Base64 data URLs are unaffected.
+  `--media-allow-private-urls` is set. Base64 data URLs are unaffected. We set it in the `common`
+  macro (owner's choice, ADR-0043 addendum), so localhost/LAN image URLs keep working.
 - `llama-server --version` prints `version: 1.1.1-dev (build 13237, commit e985837fb)`.

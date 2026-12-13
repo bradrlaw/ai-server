@@ -31,6 +31,10 @@ macros:
     --cont-batching
     --jinja
     --metrics
+    --media-allow-private-urls
+  # --media-allow-private-urls: since b13237 (ADR-0043) llama-server refuses image_url
+  # links to localhost/LAN hosts; the owner wants them (b11819 never checked). Trade-off:
+  # any LiteLLM key holder can make the server GET internal URLs (blind, image-decode only).
 
 models:
   # KV is q8_0 (near-lossless 8-bit): halves KV vs f16, which both fixes a CUDA
