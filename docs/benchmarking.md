@@ -2284,6 +2284,28 @@ llama-server injects `enable_thinking=true`, so `chat_template_kwargs: {"reasoni
 HTTP 500 ("Conflicting thinking settings"). Use `chat_template_kwargs: {"enable_thinking": false}`.
 Top-level `reasoning_effort` (`low`, `high`, `xhigh`) works.
 
+## Qwen4 engram precision: IQ4_NL vs Q8_0 (2026-12-13)
+
+The `qwen4` slot now loads the Q8_0 engram (`--ple`) instead of the bundled IQ4_NL table.
+- **Setup:** same UD-Q4_K_XL weights and slot flags; wikitext-2, `-c 4096`, 16 chunks; server probes in
+  ABBA order.
+- **Reference:** the lossless BF16 engram.
+- **Full tables and harness:** `docs/data/qwen4-engram-q8-20261213/`.
+
+| | IQ4_NL (bundled) | Q8_0 (`--ple`) |
+|---|---|---|
+| Mean KLD vs BF16 engram | 0.0180 | **0.0120** |
+| 99% KLD | 0.192 | **0.122** |
+| Same top token | 94.5% | **95.7%** |
+| PPL (BF16 engram 6.651) | 6.644 | 6.646 |
+| Decode code / prose (t/s) | 117.9 / 97.4 | 114.9 / 100.0 |
+| Prefill 95K (t/s) | 1552 | 1552 |
+| VRAM idx2 / RSS | 30.9 GB / 8.4 GB | 30.9 GB / 16.0 GB |
+
+- A control run of A against A gave KLD 0.
+- Q8_0 still differs from BF16 by 0.012 despite 0.5% table RMSE. This may be partly a precision-path
+  floor, so treat the −33% as an upper bound.
+
 ## llama.cpp update b11819 to b13237 — A/B and live checks (2026-12-13)
 
 Production moved from **b11819** (`0693dbfb9`) to **b13237** (`e985837fb`, 1,418 commits), the build the

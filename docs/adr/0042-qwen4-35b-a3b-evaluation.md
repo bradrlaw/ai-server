@@ -119,7 +119,8 @@ Nothing is wired into production by this ADR. The trial needs these steps, each 
     - concurrency (P>1);
     - a Copilot BYOK agent session;
     - a Q8 build (it would need both V100s);
-    - the Q8_0 engram swap (`--ple`; Unsloth reports about 6% lower KLD).
+    - the Q8_0 engram swap (`--ple`; Unsloth reports about 6% lower KLD). **Tested and adopted
+      2026-12-13:** see the addendum below.
   - **Qwen4-27B:** re-evaluate it for `coding` when its weights ship.
 
 ## Addendum 2026-12-13: `qwen4` slot live (trial)
@@ -154,6 +155,22 @@ Nothing is wired into production by this ADR. The trial needs these steps, each 
     vision) and to the aichat example.
 - **Still to do:** run it in real chats; then decide whether to swap it in as `chat` and re-fit the
   `heavy-coding`/`agentic` pools.
+
+## Addendum 2026-12-13: Q8_0 engram adopted
+- **Change:** the `qwen4` slot loads the Q8_0 engram (21.8 GB, host RAM) with
+  `--ple .../engram/Qwen4-35B-A3B-engram-Q8_0.gguf_file` instead of the bundled IQ4_NL table.
+  - The bundled `-00002` shard is skipped, not deleted, so dropping `--ple` rolls back.
+- **Why:** against the lossless BF16 engram on the same weights, mean KLD falls from 0.0180 to 0.0120
+  (−33%). The 99th-percentile KLD falls from 0.192 to 0.122, and top-token agreement rises from 94.5%
+  to 95.7%.
+  - Perplexity is a tie.
+  - A control run of A against A gave KLD 0, so the difference is real. Some of the remaining 0.012
+    may be a precision-path floor rather than table error.
+- **Cost:** same VRAM (30.9 GB), same prefill and decode (ABBA), same 8 s load. Server RSS goes from
+  8.4 to 16 GB (mmap page cache).
+- **Checks:** tool suite on the production slot 30/30; vision OK.
+- **Not adopted:** the BF16 engram (41 GB RAM). Unsloth found no gain over Q8_0.
+- **Data:** `docs/data/qwen4-engram-q8-20261213/`.
 
 ## Alternatives considered
 - **Q8_0:** the 38.2 GB main shard doesn't fit one V100. Dual-V100 would take `coding`'s card, and it

@@ -108,9 +108,11 @@ models:
   # --- qwen4: Qwen4-35B-A3B (UD-Q4_K_XL + built-in MTP) on V100 #2 (idx2) --
   # Live trial for the `chat` role (ADR-0042): same card as `chat`, so they evict
   # each other (matrix var `q`). Needs llama.cpp b13237+ (ADR-0043; b11819 fails
-  # with "unknown pre-tokenizer type: 'qwen4'"). The ~11.5 GB per-layer-token
-  # engram stays in host RAM (mmap, -ot ... =CPU); weights + 192K q8_0 KV peak
-  # ~30.7 GB on the card (256K needs ubatch 512). Effort pinned to medium: the
+  # with "unknown pre-tokenizer type: 'qwen4'"). The per-layer-token engram
+  # stays in host RAM (mmap, -ot ... =CPU); weights + 192K q8_0 KV peak ~30.7 GB
+  # on the card (256K needs ubatch 512). --ple swaps the bundled IQ4_NL engram
+  # (11.5 GB, -00002 shard, kept for rollback) for the Q8_0 one (21.8 GB RAM):
+  # 33% lower KLD vs the BF16 engram, same VRAM and speed (ADR-0042 addendum). Effort pinned to medium: the
   # template default runs past 32K-token thinking on long code tasks. Disable
   # thinking per request with chat_template_kwargs {"enable_thinking": false};
   # {"reasoning_effort": "off"} gives HTTP 500 ("Conflicting thinking settings").
@@ -123,6 +125,7 @@ models:
     cmd: |
       ${llama-server}
       --model ${models_dir}/qwen4-35b-a3b/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf
+      --ple ${models_dir}/qwen4-35b-a3b/engram/Qwen4-35B-A3B-engram-Q8_0.gguf_file
       --mmproj ${models_dir}/qwen4-35b-a3b/mmproj-F16.gguf
       --no-mmproj-offload
       --image-max-tokens 1024
