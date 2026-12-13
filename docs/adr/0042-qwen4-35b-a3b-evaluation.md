@@ -1,6 +1,6 @@
 # ADR-0042: Qwen4-35B-A3B evaluation: trial it as the `chat` slot
 
-- **Status:** Accepted (evaluation result). Recommends a live trial as `chat`. Production is **unchanged**.
+- **Status:** Accepted (evaluation result). Recommends a live trial as `chat`. Qwen4 is **not yet wired into llama-swap**; the llama.cpp upgrade it needs is done (ADR-0043).
 - **Date:** 2026-12-13
 - **Deciders:** @bradrlaw (+ Copilot CLI)
 
@@ -81,6 +81,8 @@ single V100, at about 10-20% lower decode. It does not replace:
 
 Nothing is wired into production by this ADR. The trial needs these steps, each approved by the owner:
 1. **Upgrade production llama.cpp** to a build with the Qwen4 fixes, with the same A/B process as ADR-0030.
+   **Done 2026-12-13:** b13237 (`e985837fb`, the eval build) is in production; see
+   [ADR-0043](0043-llama-cpp-b13237-update.md). b11819 cannot load the model (`unknown pre-tokenizer type: 'qwen4'`).
    - Build in a separate clone.
    - Re-measure `coding`, `chat` and `small` with the real slot flags.
    - Keep `build.b9850-golden` for rollback.
@@ -101,7 +103,7 @@ Nothing is wired into production by this ADR. The trial needs these steps, each 
   - It uses more thinking tokens at the default effort (about 17K vs 13K on the code tasks).
   - Decode is 10-20% lower than `chat`.
   - The engram needs about 11.5 GB of host RAM per loaded copy (mmap; page cache).
-  - It needs the production llama.cpp upgrade first.
+  - It needed the production llama.cpp upgrade first (done 2026-12-13, ADR-0043).
 - **Watch:**
   - **Disabling thinking:** llama-server injects `enable_thinking=true`, so passing
     `chat_template_kwargs {"reasoning_effort": "off"}` fails with HTTP 500 ("Conflicting thinking settings").

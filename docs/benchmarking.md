@@ -2283,3 +2283,74 @@ context on the same card, 10-20% lower decode). Recommended for a live trial; pr
 llama-server injects `enable_thinking=true`, so `chat_template_kwargs: {"reasoning_effort": "off"}` returns
 HTTP 500 ("Conflicting thinking settings"). Use `chat_template_kwargs: {"enable_thinking": false}`.
 Top-level `reasoning_effort` (`low`, `high`, `xhigh`) works.
+
+## llama.cpp update b11819 to b13237 — A/B and live checks (2026-12-13)
+
+Production moved from **b11819** (`0693dbfb9`) to **b13237** (`e985837fb`, 1,418 commits), the build the
+[Qwen4 evaluation](#qwen4-35b-a3b-vs-chat-coding-and-flash-2026-12-13) needed. Decision record:
+[ADR-0043](adr/0043-llama-cpp-b13237-update.md). Data, harness and the generated `summary.md`:
+`docs/data/llamacpp-b13237-ab-20261213/`.
+
+**Verdict: drop-in, no flag changes. Every V100 slot is faster, the Gated DeltaNet hybrids (`chat`,
+`coder-next`) prefill about 3-4x faster, VRAM is lower, quality is unchanged.**
+
+### Method
+
+Same as the [b11819 A/B](#llamacpp-update-b9850-to-b11819--ab-on-the-v100s-2026-10-22): A = live `build/`,
+B = the same commit built in `src/llama.cpp-qwen4` with the carveout and archs `52;60;61;70`. One window
+(09:50-11:00Z), daily trio unloaded, exact production flags, ABBA order. Added this time: `small` on the
+Titan X (`llama-bench`, KLD) and a `coder-next` A/B (single A/B pair; A's code-prompt run timed out on the
+cold 50 GB load, so only the summary prompt has both arms).
+
+### A/B results
+
+| slot | `llama-bench` tg128 (d0 / d8192) | `llama-bench` pp512 (d0 / d8192) | end-to-end decode | end-to-end prefill | VRAM at prod ctx |
+|---|---|---|---|---|---|
+| `chat` | 96.2 → 108.0 (+12%) / 91.6 → 101.5 (+11%) | 858 → 2,475 (+188%) / 779 → 2,167 (+178%) | MTP 2: +13 / +14 / +17% (500 / 4K / 16K); code 20K +12% | +146-188% | 31,892 → 31,526 (−366) |
+| `coding` | 27.5 → 28.9 (+5%) / 26.5 → 27.7 (+5%) | 872 → 848 (−3%) / 753 → 772 (+3%) | MTP 3: code 66.8 → 70.0, 64.0 → 66.9, 57.8 → 60.0 (+4-5%); summary +5-6% | MTP: +6-10%; no MTP: −6 / −4 / +2% | 30,966 → 30,580 (−386) |
+| `big` | 22.6 → 23.3 (+3%) / 21.9 → 22.4 (+3%) | 840 → 815 (−3%) / 727 → 740 (+2%) | MTP 2: 48.3 → 50.3, 47.5 → 49.3, 44.8 → 46.5 (+4%) | −9% (595 tok, no MTP) to +11% (20K) | 34,760 → 34,508 (−252, MTP, 40K ctx) |
+| `coder-next` | not run | not run | 78.8 → 83.3, 78.6 → 82.8, 74.4 → 77.8 (+5%) | 435 → 1,679, 723 → 2,538, 736 → 3,394 (3.5-4.6x) | 52,036 → 51,784 (−252) |
+| `small` | 19.8 → 19.4 / 18.2 → 18.5 (noise) | 161 → 159 / 122 → 122 (noise) | not run (no MTP) | — | not measured |
+
+MTP acceptance is unchanged except `chat` (71-74% → 74-79%). The prefill jump on the GDN hybrids lines up
+with CUDA GDN work in the range ([#31669](https://github.com/ggml-org/llama.cpp/pull/31669) replay instead
+of rollback, [#33868](https://github.com/ggml-org/llama.cpp/pull/33868) fused conv-state/prologue); not bisected.
+
+### Quality gate (KLD / PPL, B against A's logits)
+
+| slot | A PPL | ln(PPL B / PPL A) | mean KLD | same top-1 |
+|---|---:|---:|---:|---:|
+| `coding` | 5.0663 | +0.0011 ± 0.0009 | 1.9e-4 | 99.84% |
+| `chat` | 4.8086 | −0.0009 ± 0.0010 | 2.7e-3 | 98.07% |
+| `big` | 5.0808 | −0.0004 ± 0.0004 | 1.0e-5 | 99.99% |
+| `small` | 634.31 | (+0.316, artifact) | 9.0e-4 | 99.44% |
+
+`chat` sits at the MoE noise floor measured in October (A vs itself: 2.39e-3). `small`'s ln(PPL) is an
+artifact: the base PPL recomputed from the stored logits is 463 while A measured itself at 634, and B's own
+PPL is 635. (Gemma-4's PPL on raw wikitext is high because it is an instruction-tuned QAT model.)
+
+### Live checks after the swap
+
+| check | result | October (b11819) |
+|---|---|---|
+| daily trio ready after `set daily` | 23 s; VRAM idx0 8,955 / idx1 31,086 / idx2 31,424 MiB | 37 s; 8,598 / 30,774 / 31,524 |
+| LiteLLM `:4000`, plain + streaming | 6/6 correct | 6/6 |
+| tool-call suite (×2) | `coding` 30/30, `chat` 30/30, `small` 28/30, `big` 30/30, `coder-next` 29/30 | 30, 29, 27, 29, 29 |
+| 30-min soak, mean decode code / summary / Q&A | `coding` 56.5 / 51.8 / 48.5; `chat` 150.5 / 132.9 / 142.7; `small` 19.1 / 17.6 / 19.2 | 49.2 / 44.3 / 42.2; 133.2 / 117.9 / 126.3; 19.0 / 17.4 / 19.1 |
+| soak needles | `chat` 32K: found, prefill 2,580 t/s; `coding` 117K: found, prefill 565 t/s | 33K: 932 t/s; 108K: 433 t/s |
+| soak errors / VRAM drift | 0 / none | 0 / none |
+| `big` (cold load, code decode, 62K needle) | 41 s, 45.7 t/s, found (prefill 748 t/s) | 13 s (cached), 41.8 t/s, found (637 t/s) |
+| `coder-next` (cold load, code decode, 61K needle) | 171 s, 84.5 t/s, found (prefill 2,187 t/s) | 315 s, 80.0 t/s, found (340 t/s) |
+
+Soak misses are unchanged in kind: `small`'s `repo_grep` picks `run_shell`; `coder-next` calls a tool on
+`no_tool_2`; `chat` spends the soak's 1,200 / 3,000-token caps thinking (`finish=length`, empty content).
+
+### What changed in behaviour
+
+- Flags: `--defrag-thold` removed (unused). New, all default **off**: server tools, MCP proxy
+  (`--ui-mcp-proxy*`), `--allow-unauthenticated-tools`, `--media-allow-private-urls`; plus `--ple` /
+  `--shard` (Qwen4 engram), router-only `--models-memory-margin` / `--service-sock`. Full list:
+  `flags-diff-b13237.txt`.
+- `image_url`s pointing at localhost or private addresses are now refused unless
+  `--media-allow-private-urls` is set. Base64 data URLs are unaffected.
+- `llama-server --version` prints `version: 1.1.1-dev (build 13237, commit e985837fb)`.

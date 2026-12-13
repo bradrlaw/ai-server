@@ -1,0 +1,98 @@
+[09:51:00] === phase all
+[09:51:00] mtp-bench smoke-B [B]: --model /srv/ai/models/qwen3.8-27b/Qwen3.8-27B-Q6_K.gguf --gpu 1 --kv q8_0 --ctx 40960 --nmax 3 --prompt code --sizes 512 --gen 64 --temp 0.0
+[09:51:17]   rc=0; 1 result lines
+[09:51:17] llama-bench coding-A1 [A]
+[09:52:05]   rc=0
+[09:52:05] llama-bench coding-B1 [B]
+[09:52:53]   rc=0
+[09:52:53] llama-bench coding-B2 [B]
+[09:53:40]   rc=0
+[09:53:40] llama-bench coding-A2 [A]
+[09:54:28]   rc=0
+[09:54:28] mtp-bench coding-code-A1 [A]: --model /srv/ai/models/qwen3.8-27b/Qwen3.8-27B-Q6_K.gguf --gpu 1 --kv q8_0 --ctx 40960 --nmax 0 3 --prompt code --sizes 512,4096,16384 --gen 256 --temp 0.0
+[09:56:37]   rc=0; 6 result lines
+[09:56:37] mtp-bench coding-code-B1 [B]: --model /srv/ai/models/qwen3.8-27b/Qwen3.8-27B-Q6_K.gguf --gpu 1 --kv q8_0 --ctx 40960 --nmax 0 3 --prompt code --sizes 512,4096,16384 --gen 256 --temp 0.0
+[09:58:42]   rc=0; 6 result lines
+[09:58:42] mtp-bench coding-code-B2 [B]: --model /srv/ai/models/qwen3.8-27b/Qwen3.8-27B-Q6_K.gguf --gpu 1 --kv q8_0 --ctx 40960 --nmax 0 3 --prompt code --sizes 512,4096,16384 --gen 256 --temp 0.0
+[10:00:46]   rc=0; 6 result lines
+[10:00:46] mtp-bench coding-code-A2 [A]: --model /srv/ai/models/qwen3.8-27b/Qwen3.8-27B-Q6_K.gguf --gpu 1 --kv q8_0 --ctx 40960 --nmax 0 3 --prompt code --sizes 512,4096,16384 --gen 256 --temp 0.0
+[10:02:55]   rc=0; 6 result lines
+[10:02:55] mtp-bench coding-sum-A1 [A]: --model /srv/ai/models/qwen3.8-27b/Qwen3.8-27B-Q6_K.gguf --gpu 1 --kv q8_0 --ctx 40960 --nmax 3 --prompt summary --sizes 512,4096,16384 --gen 256 --temp 0.6
+[10:03:40]   rc=0; 3 result lines
+[10:03:40] mtp-bench coding-sum-B1 [B]: --model /srv/ai/models/qwen3.8-27b/Qwen3.8-27B-Q6_K.gguf --gpu 1 --kv q8_0 --ctx 40960 --nmax 3 --prompt summary --sizes 512,4096,16384 --gen 256 --temp 0.6
+[10:04:22]   rc=0; 3 result lines
+[10:04:22] mtp-bench coding-sum-B2 [B]: --model /srv/ai/models/qwen3.8-27b/Qwen3.8-27B-Q6_K.gguf --gpu 1 --kv q8_0 --ctx 40960 --nmax 3 --prompt summary --sizes 512,4096,16384 --gen 256 --temp 0.6
+[10:05:04]   rc=0; 3 result lines
+[10:05:04] mtp-bench coding-sum-A2 [A]: --model /srv/ai/models/qwen3.8-27b/Qwen3.8-27B-Q6_K.gguf --gpu 1 --kv q8_0 --ctx 40960 --nmax 3 --prompt summary --sizes 512,4096,16384 --gen 256 --temp 0.6
+[10:05:49]   rc=0; 3 result lines
+[10:05:49] llama-bench chat-A1 [A]
+[10:06:16]   rc=0
+[10:06:16] llama-bench chat-B1 [B]
+[10:06:35]   rc=0
+[10:06:35] llama-bench chat-B2 [B]
+[10:06:55]   rc=0
+[10:06:55] llama-bench chat-A2 [A]
+[10:07:22]   rc=0
+[10:07:22] mtp-bench chat-sum-A1 [A]: --model /srv/ai/models/qwen3.6-35b-a3b-mtp/Qwen3.6-35B-A3B-UD-Q6_K.gguf --gpu 2 --kv q8_0 --ctx 40960 --nmax 0 2 --prompt summary --sizes 512,4096,16384 --gen 256 --temp 0.6
+[10:08:38]   rc=0; 6 result lines
+[10:08:38] mtp-bench chat-sum-B1 [B]: --model /srv/ai/models/qwen3.6-35b-a3b-mtp/Qwen3.6-35B-A3B-UD-Q6_K.gguf --gpu 2 --kv q8_0 --ctx 40960 --nmax 0 2 --prompt summary --sizes 512,4096,16384 --gen 256 --temp 0.6
+[10:09:31]   rc=0; 6 result lines
+[10:09:31] mtp-bench chat-sum-B2 [B]: --model /srv/ai/models/qwen3.6-35b-a3b-mtp/Qwen3.6-35B-A3B-UD-Q6_K.gguf --gpu 2 --kv q8_0 --ctx 40960 --nmax 0 2 --prompt summary --sizes 512,4096,16384 --gen 256 --temp 0.6
+[10:10:24]   rc=0; 6 result lines
+[10:10:24] mtp-bench chat-sum-A2 [A]: --model /srv/ai/models/qwen3.6-35b-a3b-mtp/Qwen3.6-35B-A3B-UD-Q6_K.gguf --gpu 2 --kv q8_0 --ctx 40960 --nmax 0 2 --prompt summary --sizes 512,4096,16384 --gen 256 --temp 0.6
+[10:11:40]   rc=0; 6 result lines
+[10:11:41] mtp-bench chat-code-A1 [A]: --model /srv/ai/models/qwen3.6-35b-a3b-mtp/Qwen3.6-35B-A3B-UD-Q6_K.gguf --gpu 2 --kv q8_0 --ctx 40960 --nmax 2 --prompt code --sizes 512,4096,16384 --gen 256 --temp 0.0
+[10:12:25]   rc=0; 1 result lines
+[10:12:25] mtp-bench chat-code-B1 [B]: --model /srv/ai/models/qwen3.6-35b-a3b-mtp/Qwen3.6-35B-A3B-UD-Q6_K.gguf --gpu 2 --kv q8_0 --ctx 40960 --nmax 2 --prompt code --sizes 512,4096,16384 --gen 256 --temp 0.0
+[10:12:51]   rc=0; 1 result lines
+[10:12:51] llama-bench small-A1 [A]
+[10:15:00]   rc=0
+[10:15:00] llama-bench small-B1 [B]
+[10:17:12]   rc=0
+[10:17:12] llama-bench small-B2 [B]
+[10:19:23]   rc=0
+[10:19:23] llama-bench small-A2 [A]
+[10:21:36]   rc=0
+[10:21:36] llama-bench big-A1 [A]
+[10:22:59]   rc=0
+[10:22:59] llama-bench big-B1 [B]
+[10:23:54]   rc=0
+[10:23:54] mtp-bench big-code-A1 [A]: --model /srv/ai/models/qwen3.8-27b/Qwen3.8-27B-UD-Q8_K_XL.gguf --gpu 1,2 --split --kv f16 --ubatch 512 --ctx 40960 --nmax 0 2 --prompt code --sizes 512,4096,16384 --gen 256 --temp 0.0
+[10:26:12]   rc=0; 6 result lines
+[10:26:13] mtp-bench big-code-B1 [B]: --model /srv/ai/models/qwen3.8-27b/Qwen3.8-27B-UD-Q8_K_XL.gguf --gpu 1,2 --split --kv f16 --ubatch 512 --ctx 40960 --nmax 0 2 --prompt code --sizes 512,4096,16384 --gen 256 --temp 0.0
+[10:28:24]   rc=0; 6 result lines
+[10:28:24] kld coding: A saves logits
+[10:28:56]   A rc=0; size 3.8G
+[10:28:57] kld coding: B compares
+[10:29:27]   B rc=0
+[10:29:28] kld chat: A saves logits
+[10:30:05]   A rc=0; size 3.8G
+[10:30:05] kld chat: B compares
+[10:30:24]   B rc=0
+[10:30:25] kld big: A saves logits
+[10:30:58]   A rc=0; size 3.8G
+[10:30:58] kld big: B compares
+[10:31:29]   B rc=0
+[10:31:30] kld small: A saves logits
+[10:33:32]   A rc=0; size 4.0G
+[10:33:32] kld small: B compares
+[10:35:34]   B rc=0
+[10:35:34] mtp-bench ctxfit-coding-A [A]: --model /srv/ai/models/qwen3.8-27b/Qwen3.8-27B-Q6_K.gguf --gpu 1 --kv q8_0 --ctx 163840 --fill 150000 --nmax 3 --gen 128 --temp 0.0
+[10:42:16]   rc=0; 1 result lines
+[10:42:16] mtp-bench ctxfit-chat-A [A]: --model /srv/ai/models/qwen3.6-35b-a3b-mtp/Qwen3.6-35B-A3B-UD-Q6_K.gguf --gpu 2 --kv q8_0 --ctx 98304 --fill 90000 --nmax 2 --gen 128 --temp 0.0
+[10:44:20]   rc=0; 1 result lines
+[10:44:20] mtp-bench ctxfit-coding-B [B]: --model /srv/ai/models/qwen3.8-27b/Qwen3.8-27B-Q6_K.gguf --gpu 1 --kv q8_0 --ctx 163840 --fill 150000 --nmax 3 --gen 128 --temp 0.0
+[10:49:37]   rc=0; 1 result lines
+[10:49:37] mtp-bench ctxfit-chat-B [B]: --model /srv/ai/models/qwen3.6-35b-a3b-mtp/Qwen3.6-35B-A3B-UD-Q6_K.gguf --gpu 2 --kv q8_0 --ctx 98304 --fill 90000 --nmax 2 --gen 128 --temp 0.0
+[10:50:44]   rc=0; 1 result lines
+[10:50:44] === done: all
+[10:51:52] === phase mtp-cn
+[10:51:52] mtp-bench cn-code-A1 [A]: --model /srv/ai/models/cold/qwen3-coder-next/Qwen3-Coder-Next-UD-Q4_K_XL.gguf --gpu 1,2 --split --kv f16 --ctx 40960 --nmax 0 --prompt code --sizes 512,4096,16384 --gen 256 --temp 0.0
+[10:57:00]   rc=0; 0 result lines
+[10:57:00] mtp-bench cn-code-B1 [B]: --model /srv/ai/models/cold/qwen3-coder-next/Qwen3-Coder-Next-UD-Q4_K_XL.gguf --gpu 1,2 --split --kv f16 --ctx 40960 --nmax 0 --prompt code --sizes 512,4096,16384 --gen 256 --temp 0.0
+[10:57:42]   rc=0; 3 result lines
+[10:57:42] mtp-bench cn-sum-A1 [A]: --model /srv/ai/models/cold/qwen3-coder-next/Qwen3-Coder-Next-UD-Q4_K_XL.gguf --gpu 1,2 --split --kv f16 --ctx 40960 --nmax 0 --prompt summary --sizes 512,4096,16384 --gen 256 --temp 0.6
+[10:58:34]   rc=0; 3 result lines
+[10:58:34] mtp-bench cn-sum-B1 [B]: --model /srv/ai/models/cold/qwen3-coder-next/Qwen3-Coder-Next-UD-Q4_K_XL.gguf --gpu 1,2 --split --kv f16 --ctx 40960 --nmax 0 --prompt summary --sizes 512,4096,16384 --gen 256 --temp 0.6
+[10:59:03]   rc=0; 3 result lines
+[10:59:03] === done: mtp-cn

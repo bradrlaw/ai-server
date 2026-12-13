@@ -296,7 +296,10 @@ less fragile and engines independently upgradable.
    *(Rebuilt 2026-07-27 for archs `52;60;61;70` after the P100 died (ADR-0017). Since
    2026-10-15 the script builds into a staging folder before swapping; see "llama.cpp
    usage notes" below. **Updated 2026-10-22 to b11819 / `0693dbfb9`** ([ADR-0030](adr/0030-llama-cpp-b11819-update.md)):
-   `coding` decode +17%, no flag changes. The b9850 build is kept as `build.b9850-golden/`.)*
+   `coding` decode +17%, no flag changes. The b9850 build is kept as `build.b9850-golden/`.
+   **Updated 2026-12-13 to b13237 / `e985837fb`** ([ADR-0043](adr/0043-llama-cpp-b13237-update.md)):
+   needed for Qwen4; `chat`/`coder-next` prefill about 3-4x, no flag changes. The b11819 build is kept
+   as `build.b11819-golden/`.)*
 5. ✅ **Docker + NVIDIA Container Toolkit** (`scripts/install-docker-nvidia.sh`). llama.cpp
    stayed native; the CPU app tier runs in Docker Compose (ADR-0006).
 6. ✅ Evaluated **vLLM** on the V100s: it runs, but the track was dropped 2026-07-18 (ADR-0004).
@@ -317,9 +320,9 @@ GPUs:    nvidia-smi order: 0=Titan X (stopgap, was P100)  1=V100  2=V100
          → set CUDA_DEVICE_ORDER=PCI_BUS_ID to align with nvidia-smi
 NVLink:  none (all PHB / PCIe gen3)
 gcc:     13.3.0
-llama.cpp clone: /srv/ai/src/llama.cpp   (b11819 / 0693dbfb9 since 2026-10-22; was b9850 / 4f31eedb0)
+llama.cpp clone: /srv/ai/src/llama.cpp   (b13237 / e985837fb since 2026-12-13; before: b11819 / 0693dbfb9, b9850 / 4f31eedb0)
 llama.cpp build: /srv/ai/src/llama.cpp/build/bin  (built by scripts/build-llama.sh)
-llama.cpp fallback: /srv/ai/src/llama.cpp/build.b9850-golden  (the pre-update build; ADR-0030)
+llama.cpp fallback: /srv/ai/src/llama.cpp/build.b11819-golden  (previous build; ADR-0043), build.b9850-golden (ADR-0030)
 docker:  29.6.1 + Compose v5.3.0, NVIDIA Container Toolkit 1.19.1 (CPU app tier)
 ```
 
@@ -772,7 +775,9 @@ the 580-server packages, upgrade them, re-hold, reboot immediately, then run the
   promote it: `git checkout -- ggml/src/ggml-cuda/common.cuh`, `git fetch`/`git merge --ff-only`
   in `src/llama.cpp`, rerun `scripts/build-llama.sh`. The 2026-10-22 update followed this
   path ([ADR-0030](adr/0030-llama-cpp-b11819-update.md), results in
-  [benchmarking.md](benchmarking.md#llamacpp-update-b9850-to-b11819--ab-on-the-v100s-2026-10-22)).
+  [benchmarking.md](benchmarking.md#llamacpp-update-b9850-to-b11819--ab-on-the-v100s-2026-10-22)),
+  and so did the 2026-12-13 update to b13237 ([ADR-0043](adr/0043-llama-cpp-b13237-update.md),
+  harness in `docs/data/llamacpp-b13237-ab-20261213/harness/`).
   The benchmark scripts take `LLAMA_SERVER_BIN` / `LLAMA_BENCH_BIN` so they can run against a
   build that isn't `build/`.
 - **Version string:** since upstream's semantic-versioning change (#26839, 2026-08-12)
@@ -1208,7 +1213,7 @@ immediately (Gemma reasoning disabled).
 **Gemma-4 note:** Gemma-4 is a **hybrid reasoning** model (thoughts land in `reasoning_content`).
 `small` sets `--reasoning-budget 0` to skip thinking for snappy chat; the comparison models
 `gemma-31b`/`gemma-26b` keep reasoning on. All use QAT UD-Q4_K_XL (unsloth) — 4-bit quality
-close to full precision. Our llama.cpp build (b11819; `LLM_ARCH_GEMMA4` has been there since at least b9850) supports them natively.
+close to full precision. Our llama.cpp build (b13237; `LLM_ARCH_GEMMA4` has been there since at least b9850) supports them natively.
 
 **Behavioural notes:** these are reasoning models — final answer is in `content`, chain-of-thought
 in `reasoning_content`; budget `max_tokens` generously (≥512) or `content` returns empty with
