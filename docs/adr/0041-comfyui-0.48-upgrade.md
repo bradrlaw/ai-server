@@ -1,6 +1,6 @@
 # ADR-0041: Upgrade the main ComfyUI tree (open + secure) from v0.30.1 to v0.48.2
 
-- **Status:** Accepted
+- **Status:** Accepted — deployed 2026-12-13 03:20 UTC
 - **Date:** 2026-12-13
 - **Deciders:** @bradrlaw (+ Copilot CLI)
 
