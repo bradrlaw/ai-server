@@ -15,6 +15,10 @@ MiniMax-H3 native-fp16 custom nodes (`custom_nodes/minimax_h3_fp16_fix.py`,
 ComfyUI-H3-Multishot) are tied to 0.30.1 internals and break on upgrade. Upgrading
 the H3 tree in place to get Qwen-Image 2.1 is therefore not an option.
 
+> **Later change (2026-12-13, ADR-0041):** the fp16 node was ported to 0.48 and the main
+> tree now runs v0.48.2 (`venvs/comfyui-048`), so this pin no longer applies. `comfyui-qwen`
+> itself is unchanged.
+
 ## Decision
 Stand up a **separate, self-contained, on-demand, login-gated** ComfyUI 0.37.2
 instance for Qwen-Image 2.1, isolated from the H3 tree but **sharing the model

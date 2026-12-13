@@ -528,7 +528,8 @@ Each ComfyUI row carries a small **fp16** checkbox next to its Start/Stop button
 launches that instance with `--fp16-unet`, which runs the UNet/DiT on the V100's fp16 tensor
 cores instead of the fp32 fallback. On **MiniMax-H3 GGUF** models this is **~3.9×** faster
 (35.3→9.2 s/it at 768²; native fp16 = `manual cast: None`) — but it needs the
-`custom_nodes/minimax_h3_fp16_fix.py` node installed, or H3 renders come out **pure black**
+`custom_nodes/minimax_h3_fp16_fix.py` node installed (`install-comfyui-instances.sh` deploys it
+from `scripts/comfyui-minimax-h3-fp16-node.py`), or H3 renders come out **pure black**
 from fp16 overflow (the fix keeps the 3 overflow-prone spots in fp32; it self-disables when
 `--fp16-unet` is off). See the H3 fp16 section in `docs/benchmarking.md`.
 
@@ -562,8 +563,8 @@ user); only Start/Stop go through the existing scoped rule.
 
 #### On-demand Qwen-Image 2.1 instance (`comfyui-qwen`, :8190)
 A **separate, self-contained, login-gated** ComfyUI **v0.37.2** instance runs the new
-Qwen-Image 2.1 unified generate+edit model. It is isolated from the H3-pinned 0.30.1 tree
-(which can't be upgraded without breaking the H3 fp16 nodes) but **shares the model store**.
+Qwen-Image 2.1 unified generate+edit model. It is isolated from the main tree
+(v0.48.2 since 2026-12-13, ADR-0041) but **shares the model store**.
 Full design + rationale in **ADR-0024**. Key facts:
 - App tree `/srv/ai/comfyui-qwen`, venv `/srv/ai/venvs/comfyui-qwen` (**torch 2.8.0+cu128** —
   `comfy-kitchen` needs torch ≥ 2.7; torch 2.8's cu128 wheel still ships Volta sm_70 kernels,
@@ -1719,7 +1720,9 @@ LAN/Tailscale at `http://<host>:8188`.
 
 **Layout**
 - Repo: `/srv/ai/comfyui` (git clone of comfyanonymous/ComfyUI; **gitignored** like `src/`).
-- Venv: `/srv/ai/venvs/comfyui` (Python 3.12). PyTorch **2.6.0+cu124** stock wheels — support
+- Venv: `/srv/ai/venvs/comfyui` (Python 3.12). (Since 2026-12-13 the open/secure units run
+  ComfyUI v0.48.2 from `/srv/ai/venvs/comfyui-048`, torch 2.8.0+cu128; this venv is the 0.30.1
+  rollback venv. ADR-0041.) PyTorch **2.6.0+cu124** stock wheels — support
   V100 sm_70 (and P100 sm_60), so no custom build (unlike llama.cpp). Arch list = sm_50…sm_90.
 - Models (`comfyui/models/checkpoints/`, gitignored): all-in-one checkpoints, loaded with the
   standard **Load Checkpoint** node:

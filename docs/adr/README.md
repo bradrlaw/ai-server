@@ -57,6 +57,7 @@ sessions) don't re-litigate settled choices or lose the reasoning behind them.
 | [0038](0038-nvme-boot-disk-clone.md) | Bootable WD Green clone of the Intel boot NVMe, weekly rsync | Proposed |
 | [0039](0039-github-actions-self-hosted-runner.md) | Ephemeral containerised GitHub Actions runner for bradrlaw/binit (E2E + a11y only) | Accepted |
 | [0040](0040-manual-os-updates-nvidia-hold.md) | Manual OS updates only, NVIDIA driver held, checked kernel upgrades | Accepted |
+| [0041](0041-comfyui-0.48-upgrade.md) | Main ComfyUI tree (open + secure) v0.30.1 → v0.48.2, new venv, fp16 H3 node ported + tracked | Accepted |
 
 ## Template
 Copy [`template.md`](template.md) for new records.

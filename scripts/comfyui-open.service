@@ -46,7 +46,9 @@ EnvironmentFile=-/run/comfyui-fp16/open.env
 # ComfyUI otherwise pins up to ~113 GB of host RAM through the NVIDIA driver for
 # async weight offload; the Dec 11/12 panics hit corrupted LRU/free-list pointers
 # right as models loaded or swapped. Costs a little model-swap speed.
-ExecStart=/srv/ai/venvs/comfyui/bin/python /srv/ai/comfyui/main.py \
+# ComfyUI 0.48.2 + venvs/comfyui-048 (ADR-0041); venvs/comfyui is the 0.30.1
+# rollback venv.
+ExecStart=/srv/ai/venvs/comfyui-048/bin/python /srv/ai/comfyui/main.py \
   --listen 0.0.0.0 --port 8188 \
   --disable-pinned-memory \
   --output-directory /srv/ai/comfyui/output-open \
