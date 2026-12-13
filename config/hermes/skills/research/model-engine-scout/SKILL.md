@@ -41,7 +41,7 @@ builds, configures or restarts anything.
 - **Stack:** llama.cpp (production build b13237, `e985837fb`, 2026-12-13) behind llama-swap; the
   **Strata** engine (github.com/Niko1221/Strata, checkout at `src/strata`, last seen 2026-10-21) serves
   Qwen3.8-Flash-Next 125B MoE (UD-Q4_K_XL) as `flash`. Current roster: Qwen3.8-27B (`coding`, `big`),
-  Qwen3.6-35B-A3B (`chat`), Gemma-4-12B (`small`), Qwen3-Coder-Next (`coder-next`), plus Gemma comparison models.
+  Qwen4-35B-A3B (`chat`), Gemma-4-12B (`small`), Qwen3-Coder-Next (`coder-next`), plus Gemma comparison models.
 
 ## What to look for
 

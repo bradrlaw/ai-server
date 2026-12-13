@@ -123,14 +123,14 @@ def _gpu_guard(
 MODEL_LABELS = {
     "small": "Gemma-4-12B, idx0",
     "coding": "Qwen3.8-27B",
-    "chat": "Qwen3.6-35B-A3B MoE",
+    "chat": "Qwen4-35B-A3B MoE",
     "big": "Qwen3.8-27B UD-Q8_K_XL",
     "coder-next": "Qwen3-Coder-Next 80B-A3B",
 }
 
 
 def _by(model: str) -> str:
-    """Byline like ``_by `chat` (Qwen3.6-35B-A3B MoE)_`` for tool output."""
+    """Byline like ``_by `chat` (Qwen4-35B-A3B MoE)_`` for tool output."""
     label = MODEL_LABELS.get(model)
     return f"_by `{model}` ({label})_" if label else f"_by `{model}`_"
 
@@ -215,7 +215,7 @@ def make_plan(task: str, caller_gpu: str = "", planner_model: str = "big") -> st
             swaps `big`/`coder-next` onto the V100s and would otherwise evict the
             caller. Always pass this.
         planner_model: Model that writes the plan. 'big' (default, Qwen3.8-27B
-            UD-Q8_K_XL, highest precision, slower) or 'chat' (Qwen3.6-35B-A3B MoE,
+            UD-Q8_K_XL, highest precision, slower) or 'chat' (Qwen4-35B-A3B MoE,
             reasoning, faster) on the V100s, or 'small' (Gemma-4-12B on idx0,
             quickest, weaker plans, no GPU swap).
 
@@ -259,7 +259,7 @@ def plan_and_build(
             swaps `big`/`coder-next` onto the V100s and would otherwise evict the
             caller. Always pass this.
         planner_model: Model that writes the plan. Default 'big' (Qwen3.8-27B
-            UD-Q8_K_XL, highest precision). Alternatives: 'chat' (Qwen3.6-35B-A3B MoE,
+            UD-Q8_K_XL, highest precision). Alternatives: 'chat' (Qwen4-35B-A3B MoE,
             faster reasoning) or 'small' (Gemma-4-12B, idx0,
             quickest, no GPU swap).
         coder_model: Coding model that implements the plan. Default 'coder-next' (Qwen3-Coder-Next 80B-A3B).
@@ -297,7 +297,7 @@ def fast_plan_and_build(
     """Quick plan + implement using the resident daily V100 models (no GPU swap).
 
     The interactive counterpart to `plan_and_build`: it plans with `chat`
-    (Qwen3.6 MoE reasoner) and implements with `coding` (Qwen3.8-27B) -- the two
+    (Qwen4 MoE reasoner) and implements with `coding` (Qwen3.8-27B) -- the two
     models normally already resident together on the V100s (idx2 + idx1). Because
     it uses them in place, there is NO model swap, so it is fast and well-suited to
     interactive programming sessions.
@@ -313,7 +313,7 @@ def fast_plan_and_build(
             your system prompt. Because this tool only uses the resident
             `chat`/`coding` models, it may be called from the idx0 `small` model OR
             those V100 daily models.
-        planner_model: Planner. Default 'chat' (Qwen3.6-35B-A3B MoE).
+        planner_model: Planner. Default 'chat' (Qwen4-35B-A3B MoE).
         coder_model: Coder. Default 'coding' (Qwen3.8-27B).
 
     Returns:
@@ -339,7 +339,7 @@ def fast_plan_and_build(
 def fast_make_plan(task: str, caller_gpu: str = "", planner_model: str = "chat") -> str:
     """Design an implementation plan using the resident `chat` model (no GPU swap).
 
-    The interactive counterpart to `make_plan`: it plans with `chat` (Qwen3.6 MoE
+    The interactive counterpart to `make_plan`: it plans with `chat` (Qwen4 MoE
     reasoner), a daily V100 model that stays resident, so there is no model swap.
     Review/edit the returned plan, then pass it to `fast_implement_spec` (or use
     `fast_plan_and_build` to do both in one step). Use `make_plan` (`big`) instead
@@ -352,7 +352,7 @@ def fast_make_plan(task: str, caller_gpu: str = "", planner_model: str = "chat")
             your system prompt. Because this tool only uses the resident `chat`
             model, it may be called from the idx0 `small` model OR those V100 daily
             models.
-        planner_model: Planner. Default 'chat' (Qwen3.6-35B-A3B MoE).
+        planner_model: Planner. Default 'chat' (Qwen4-35B-A3B MoE).
 
     Returns:
         Markdown plan.

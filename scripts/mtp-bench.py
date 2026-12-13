@@ -28,7 +28,7 @@ LLAMA_SERVER_BIN=<path to llama-server> and MTP_DATA_DIR=<csv output dir>
 import argparse, csv, json, os, signal, socket, subprocess, sys, threading, time
 import urllib.request
 
-MODEL = "/srv/ai/models/qwen3.6-35b-a3b-mtp/Qwen3.6-35B-A3B-UD-Q6_K.gguf"
+MODEL = "/srv/ai/models/cold/qwen3.6-35b-a3b-mtp/Qwen3.6-35B-A3B-UD-Q6_K.gguf"
 STOCK_BIN = os.environ.get("LLAMA_SERVER_BIN", "/srv/ai/src/llama.cpp/build/bin/llama-server")
 SWAP = "http://127.0.0.1:9090"
 DATA_DIR = os.environ.get("MTP_DATA_DIR", "/srv/ai/docs/data/mtp")

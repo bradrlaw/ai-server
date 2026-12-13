@@ -63,7 +63,7 @@ In interactive mode, `/model` lists the `aiserver` models below.
 | pi model     | Backing model              | GPU          | Notes                                  |
 |--------------|----------------------------|--------------|----------------------------------------|
 | `coding`     | Qwen3.8-27B dense          | V100 idx1    | best quality, slowest, reasoning       |
-| `chat`       | Qwen3.6-35B-A3B MoE        | V100 idx2    | near-coding quality, much faster, reasoning |
+| `chat`       | Qwen4-35B-A3B MoE          | V100 idx2    | near-coding quality, much faster, reasoning |
 | `coder-next` | Qwen3-Coder-Next 80B-A3B   | both V100s   | non-thinking, preempts coding+chat     |
 | `small`      | Gemma-4-12B                | Titan X idx0 | always warm, non-reasoning             |
 
@@ -89,7 +89,7 @@ Reasoning models run a thinking phase, so give them generous `maxTokens`
 
 `contextWindow` must not exceed what the server actually holds per request — the
 model's `--ctx-size` in `config/llama-swap.base.yaml` (daily mode): `coding`
-163840, `chat` 98304, `small` 32768, `coder-next` 131072 (one of its two slots).
+163840, `chat` 196608, `small` 32768, `coder-next` 131072 (one of its two slots).
 A larger value makes pi send prompts that llama.cpp rejects ("exceeds the
 available context size") instead of compacting first. The `heavy-coding` /
 `agentic` serving modes split some models into smaller parallel slots (e.g.

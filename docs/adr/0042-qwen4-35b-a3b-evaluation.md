@@ -1,6 +1,6 @@
 # ADR-0042: Qwen4-35B-A3B evaluation: trial it as the `chat` slot
 
-- **Status:** Accepted (evaluation result). Recommends a live trial as `chat`. Qwen4 is **not yet wired into llama-swap**; the llama.cpp upgrade it needs is done (ADR-0043).
+- **Status:** Accepted. Qwen4-35B-A3B **is the `chat` slot since 2026-12-13** (see the addendum "Promoted to `chat`"); Qwen3.6-35B-A3B is retired to the cold tier.
 - **Date:** 2026-12-13
 - **Deciders:** @bradrlaw (+ Copilot CLI)
 
@@ -171,6 +171,30 @@ Nothing is wired into production by this ADR. The trial needs these steps, each 
 - **Checks:** tool suite on the production slot 30/30; vision OK.
 - **Not adopted:** the BF16 engram (41 GB RAM). Unsloth found no gain over Q8_0.
 - **Data:** `docs/data/qwen4-engram-q8-20261213/`.
+
+## Addendum 2026-12-13: promoted to `chat`, Qwen3.6-35B-A3B retired
+- **Decision (owner):** retire Qwen3.6-35B-A3B and make Qwen4 the `chat` slot with default effort
+  `low`, plus a `qwen4-high` model at effort `high`.
+- **llama-swap:** the `qwen4` block now *is* `chat` (same flags: 192K, MTP, Q8_0 engram via `--ple`,
+  `--reasoning-effort low`). `qwen4` stays as a llama-swap alias for direct callers. Matrix var `q`
+  and set `q4` are gone; `chat` keeps var `h`, so every existing set and mode is unchanged.
+- **LiteLLM:** the `qwen4` entry is replaced by the virtual model `qwen4-high`: a `chat` deployment
+  whose effort `high` comes from `_EFFORT_ALIASES` in `custom_hooks.py`.
+  - It is only a default. `qwen4-high@<effort>` or the passthrough header still win, and thinking-off
+    requests (Open WebUI tasks, `enable_thinking: false`) send `none` instead of failing with HTTP 500.
+  - Verified through llama-swap's request capture (`/api/captures/<id>`): `qwen4-high` forwards
+    `"reasoning_effort":"high"` and plain `chat` forwards none (server pin low). The template renders
+    "Reasoning effort is set to high." Task and kwarg-off calls on both names return no reasoning.
+- **heavy-coding:** the `chat` pool (P=4, 131072 ctx = 32k/slot, MTP off) is unchanged. Fit test with
+  all four slots filled with ~29k-token prompts at once: peak 26.5 of 32 GB on idx2. MTP-vs-none
+  for the pool was not re-measured on b13237. `agentic` swaps `gemma-26b` in on idx2 as before.
+- **Clients:** `copilot-byok.sh` (`chat` budget 147456+32768, efforts `none high xhigh`, default low),
+  OpenClaw (seed + live, contextWindow 196608, hot-reloaded), pi `models.json`, the aichat example,
+  plan-build MCP labels and the Hermes scout skill.
+- **Weights:** `models/qwen3.6-35b-a3b-mtp/` (29 GB) moved to `models/cold/qwen3.6-35b-a3b-mtp/`.
+  `chat-uncensored-q6` (a separate Qwen3.6 file) stays.
+- **Rollback:** move the directory back, restore the previous `chat` block from git (commit `ad749a3`
+  has it), re-render with `llama-swap-mode.py set daily`, and drop `qwen4-high` from LiteLLM.
 
 ## Alternatives considered
 - **Q8_0:** the 38.2 GB main shard doesn't fit one V100. Dual-V100 would take `coding`'s card, and it

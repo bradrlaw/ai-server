@@ -8,7 +8,7 @@
 # GPU map (CUDA_DEVICE_ORDER=PCI_BUS_ID):
 #   idx0 = Tesla P100-16GB  (aux tier — not used here)
 #   idx1 = Tesla V100-32GB  -> "coding"  (Qwen3.6-27B Q6_K)
-#   idx2 = Tesla V100-32GB  -> "chat"    (Qwen3.6-35B-A3B UD-Q6_K)
+#   idx2 = Tesla V100-32GB  -> "chat"    (Qwen4-35B-A3B UD-Q4_K_XL)
 #   idx1+idx2 (both)        -> "big"     (Qwen3.6-27B BF16, TP=2, preempts the above)
 #
 # Routing engine = matrix: `coding` and `chat` run CONCURRENTLY (one per card);
@@ -74,51 +74,25 @@ models:
       --chat-template-kwargs '{"reasoning_effort":"medium"}'
       ${common}
 
-  # --- chat: Qwen3.6-35B-A3B UD-Q6_K + MTP on V100 #2 (idx2) -------------
-  # MTP build (unsloth/Qwen3.6-35B-A3B-MTP-GGUF) — same UD-Q6_K weights plus the
-  # model's built-in multi-token-prediction head (embedded blk.40.nextn.*, +0.7GB),
-  # enabled with --spec-type draft-mtp. Lossless self-speculative decode: measured
-  # +25-31% decode (88.9 -> ~117 t/s @4k, n_max=2 sweet spot) at identical weights,
-  # ~2% prefill cost — see docs/benchmarking.md "MTP speculative decode" (2026-07-23).
-  # VRAM: MTP head + draft path cost ~0.7GB, so ctx is capped at 96k (98304) — a
-  # near-full 90k prefill peaks 31.86GB/32GB (~0.9GB headroom, measured). 128k would
-  # OOM with MTP; this trades 32k of context for the decode speedup. chat runs alone
-  # on idx2 (comfyui-secure evicts it before image gen via the free_gpu hook), so the
-  # full-card peak is the real ceiling. 40 layers, 2 KV heads -> KV stays cheap.
+  # --- chat: Qwen4-35B-A3B (UD-Q4_K_XL + built-in MTP) on V100 #2 (idx2) ---
+  # PROMOTED 2026-12-13 (ADR-0042): replaces Qwen3.6-35B-A3B UD-Q6_K + MTP (96k),
+  # after a trial under the id `qwen4` (kept as an alias). Needs llama.cpp
+  # b13237+ (ADR-0043; b11819 fails with "unknown pre-tokenizer type: 'qwen4'").
+  # The per-layer-token engram stays in host RAM (mmap, -ot ... =CPU); weights +
+  # 192K q8_0 KV peak ~30.7 GB on the card (256K needs ubatch 512). --ple swaps
+  # the bundled IQ4_NL engram (11.5 GB, -00002 shard, kept for rollback) for the
+  # Q8_0 one (21.8 GB RAM): 33% lower KLD vs the BF16 engram, same VRAM and speed.
+  # Effort pinned to low (the template only knows xhigh/high/low/off; its default
+  # high runs past 32K-token thinking on long code tasks). LiteLLM's `qwen4-high`
+  # is this slot at effort high. Turn thinking off per request with a body
+  # reasoning_effort "none": chat_template_kwargs {"enable_thinking": false} plus
+  # the pin gives HTTP 500 ("Conflicting thinking settings"); the LiteLLM hook
+  # rewrites that case. comfyui-secure (idx2) evicts it via the free_gpu hook.
   "chat":
-    name: "Qwen3.6-35B-A3B (UD-Q6_K + MTP) — chat"
-    description: "General/family chat MoE, single V100, MTP self-speculative decode."
-    env:
-      - "CUDA_DEVICE_ORDER=PCI_BUS_ID"
-      - "CUDA_VISIBLE_DEVICES=2"
-    cmd: |
-      ${llama-server}
-      --model ${models_dir}/qwen3.6-35b-a3b-mtp/Qwen3.6-35B-A3B-UD-Q6_K.gguf
-      --mmproj ${models_dir}/qwen3.6-35b-a3b-mtp/mmproj-F16.gguf
-      --no-mmproj-offload
-      --image-max-tokens 1024
-      --ctx-size 98304
-      --cache-type-k q8_0
-      --cache-type-v q8_0
-      --parallel 1
-      --batch-size 2048 --ubatch-size 2048
-      --spec-type draft-mtp --spec-draft-n-max 2
-      ${common}
-
-  # --- qwen4: Qwen4-35B-A3B (UD-Q4_K_XL + built-in MTP) on V100 #2 (idx2) --
-  # Live trial for the `chat` role (ADR-0042): same card as `chat`, so they evict
-  # each other (matrix var `q`). Needs llama.cpp b13237+ (ADR-0043; b11819 fails
-  # with "unknown pre-tokenizer type: 'qwen4'"). The per-layer-token engram
-  # stays in host RAM (mmap, -ot ... =CPU); weights + 192K q8_0 KV peak ~30.7 GB
-  # on the card (256K needs ubatch 512). --ple swaps the bundled IQ4_NL engram
-  # (11.5 GB, -00002 shard, kept for rollback) for the Q8_0 one (21.8 GB RAM):
-  # 33% lower KLD vs the BF16 engram, same VRAM and speed (ADR-0042 addendum). Effort pinned to medium: the
-  # template default runs past 32K-token thinking on long code tasks. Disable
-  # thinking per request with chat_template_kwargs {"enable_thinking": false};
-  # {"reasoning_effort": "off"} gives HTTP 500 ("Conflicting thinking settings").
-  "qwen4":
-    name: "Qwen4-35B-A3B (UD-Q4_K_XL + MTP) — chat trial"
-    description: "Qwen4 MoE 35B/3B-active, 192K ctx, vision, MTP. Single V100 (idx2); evicts chat."
+    name: "Qwen4-35B-A3B (UD-Q4_K_XL + MTP) — chat"
+    description: "General/family chat MoE 35B/3B-active, 192K ctx, vision, MTP. Single V100 (idx2)."
+    aliases:
+      - "qwen4"
     env:
       - "CUDA_DEVICE_ORDER=PCI_BUS_ID"
       - "CUDA_VISIBLE_DEVICES=2"
@@ -426,7 +400,7 @@ routing:
     settings:
       matrix:
         # Card map: idx0(Titan X stopgap, was P100)=small|small-uncensored ; idx1(V100)=coding|gemma-31b|chat-uncensored-q6|big ;
-        #           idx2(V100)=chat|qwen4|gemma-26b|big. idx0 slot is `(f | fu)`: `small`
+        #           idx2(V100)=chat|gemma-26b|big. idx0 slot is `(f | fu)`: `small`
         #           and `small-uncensored` are mutually exclusive on idx0 (they
         #           evict each other); one of them coexists with all V100 activity.
         vars:
@@ -440,7 +414,6 @@ routing:
           y: gemma-26b
           w: chat-uncensored-q6
           fl: flash
-          q: qwen4
         evict_costs:
           b: 50   # BF16 is very slow to load; prefer keeping it if already up
           fl: 30  # ~90 s cold load, ~72 GiB pinned RAM
@@ -456,7 +429,6 @@ routing:
           gq: "x & h & (f | fu)"    # gemma-31b vs chat head-to-head
           gg: "x & y & (f | fu)"    # both Gemmas (idx1+idx2) + idx0 small
           qw: "w & h & (f | fu)"    # uncensored-Q6(idx1) + chat(idx2) + idx0 small
-          q4: "(c | x | w) & q & (f | fu)"  # Qwen4 trial on idx2 (in place of chat) + any idx1 model + idx0 small
           max: "b & (f | fu)"       # big(idx1+idx2) + idx0 small
           cn: "n & (f | fu)"        # coder-next(idx1+idx2) + idx0 small
           fn: "fl & (f | fu)"       # flash/Strata(idx1+idx2) + idx0 small

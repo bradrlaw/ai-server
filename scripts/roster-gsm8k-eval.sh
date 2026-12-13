@@ -17,7 +17,8 @@ mkdir -p "$LOGDIR"
 # name | file | reasoning(1/0) | kv | parallel | ctx
 declare -A SPEC=(
  [coding]="qwen3.8-27b/Qwen3.8-27B-Q6_K.gguf|1|q8_0|6|49152"
- [chat]="qwen3.6-35b-a3b-mtp/Qwen3.6-35B-A3B-UD-Q6_K.gguf|1|q8_0|6|49152"
+ # Retired chat model (Qwen3.6, cold tier since 2026-12-13, ADR-0042). Qwen4 `chat` needs --ple/-ot, not modelled here.
+ [chat]="cold/qwen3.6-35b-a3b-mtp/Qwen3.6-35B-A3B-UD-Q6_K.gguf|1|q8_0|6|49152"
  [chat-uncensored-q6]="qwen3.6-35b-a3b/Qwen3.6-35B-A3B-uncensored-heretic-Native-MTP-Preserved-Q6_K.gguf|1|q8_0|6|49152"
  [small-uncensored]="gemma-4-12b-uncensored/Gemma4-12B-QAT-Uncensored-HauhauCS-Balanced-Q4_K_M.gguf|1|f16|6|49152"
  [gemma-31b]="gemma-4-31b/gemma-4-31B-it-qat-UD-Q4_K_XL.gguf|0|q8_0|8|16384"

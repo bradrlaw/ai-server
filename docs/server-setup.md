@@ -264,7 +264,8 @@ less fragile and engines independently upgradable.
    are kept only for benchmark scripts (`power-cap-sweep.py`, `bench-qwen3.6-*.sh`, `pxq-bench.py`,
    `pxq-ppl-run.sh`), as are `cold/qwen3.6-27b-mtp/` (the pre-3.8 coding model,
    `mtp-scenario-bench.py`) and the pre-A/B `big` file `cold/qwen3.8-27b/Qwen3.8-27B-UD-Q6_K_XL.gguf`
-   (`bench-qwen3.8-27b.sh`). Until 2026-10-15 the
+   (`bench-qwen3.8-27b.sh`). `cold/qwen3.6-35b-a3b-mtp/` is the retired `chat` (UD-Q6_K + MTP + mmproj,
+   replaced by Qwen4 on 2026-12-13, ADR-0042), kept for rollback and `mtp-bench.py`. Until 2026-10-15 the
    `agentic`/`heavy-coding` overlays pinned their parallel pools to them, so switching into
    those modes paid a multi-minute HDD load (heavy-coding: 2.5 min for `chat`, 3 min total)
    and `agentic` served the pre-3.8 coding model; the
@@ -1177,7 +1178,7 @@ Install/update: `sudo /srv/ai/scripts/install-llama-swap-service.sh`.
 | model    | file                               | GPU(s)      | ctx   | VRAM   |
 |----------|------------------------------------|-------------|-------|--------|
 | `coding` | Qwen3.8-27B **Q6_K + MTP**         | idx1        | 163840 | ~30.7 GB (q8_0 KV, MTP self-spec) |
-| `chat`   | Qwen3.6-35B-A3B **UD-Q6_K + MTP**  | idx2        | 98304 | ~31.5 GB (q8_0 KV, MTP self-spec) |
+| `chat`   | Qwen4-35B-A3B **UD-Q4_K_XL + MTP** (Q8_0 engram in host RAM) | idx2 | 196608 | ~30.8 GB (q8_0 KV, MTP self-spec), effort low; alias `qwen4` |
 | `big`    | Qwen3.8-27B **UD-Q8_K_XL + MTP** (split) | idx1+idx2   | 262144 | ~51 GB (23+28), f16 KV, ttl 300s |
 | `small`   | **Gemma-4-12B** dense QAT UD-Q4_K_XL | idx0 (Titan X) | 32768 | ~6.3 GB weights, always-on, `--reasoning-budget 0`, MTP draft stripped (crashes on Maxwell). Titan X stopgap: the Gemma-4-26B-A4B MoE returns with a 16 GB+ card (ADR-0017); the old `small-12b` fallback was removed as a duplicate meanwhile |
 | `gemma-31b` | **Gemma-4-31B** QAT UD-Q4_K_XL  | idx1        | 131072 | ~26 GB (q8_0 KV), ttl 600s (evicts coding), ub2048 |
@@ -1192,7 +1193,8 @@ the short name (`chat`, `coding`, …) so the plan-build MCP tool, llama-swap ro
 | API id (unchanged) | Open WebUI display name |
 |--------------------|-------------------------|
 | `coding`           | `coding (Qwen3.8-27B)` |
-| `chat`             | `chat (Qwen3.6-35B-A3B MoE)` |
+| `chat`             | `chat (Qwen4-35B-A3B MoE)` |
+| `qwen4-high`       | `qwen4-high (chat, effort high)` |
 | `big`              | `big (Qwen3.8-27B UD-Q8_K_XL)` |
 | `coder-next`       | `coder-next (Qwen3-Coder-Next 80B-A3B)` |
 | `small`             | `small (Gemma-4-26B-A4B MoE)` |
