@@ -24,7 +24,7 @@
 #   when the installed CLI predates providers.json, e.g. 1.0.75). COPILOT_BIN=<path> picks the CLI.
 #
 # Models: coding (default), chat, big, flash, small, small-uncensored,
-# chat-uncensored-q6. Flash-Next (the long-running agentic coder, ADR-0044):  COPILOT_MODEL=flash copilot-byok.sh
+# chat-uncensored. Flash-Next (the long-running agentic coder, ADR-0044):  COPILOT_MODEL=flash copilot-byok.sh
 #   (first request cold-loads ~90 s and evicts coding/chat/big; any later request for those evicts flash)
 set -euo pipefail
 
@@ -45,7 +45,7 @@ BASE_URL="${AISERVER_BASE_URL:-${COPILOT_PROVIDER_BASE_URL:-http://127.0.0.1:400
 #     flash      524288  reasoning  (Qwen3.8-Flash-Next 125B MoE on Strata, 512K, vision; ADR-0033)
 #     small      131072  NON-thinking (Qwen4-35B-A3B, experts in host RAM, idx0 Titan X; ~25 t/s, ~240 t/s prefill; ADR-0046)
 #     small-uncensored 32768 reasoning (Gemma-4-12B uncensored, idx0 Titan X)
-#     chat-uncensored-q6   131072  (uncensored chat)
+#     chat-uncensored 196608 reasoning  (Qwen4-35B-A3B Heretic v3, same layout as chat, idx1; effort low; ADR-0047)
 budget_for() {
   case "$1" in
   coding)     def_prompt=114688; def_output=32768 ;;   # 147456 <= 163840 (~16k spare); 3.8 ctx dropped 184320->163840
@@ -56,7 +56,7 @@ budget_for() {
   # token: the prompt budget is capped well below ctx so Copilot compacts earlier. Raise
   # COPILOT_PROVIDER_MAX_PROMPT_TOKENS (up to ~450000) for deliberate long-context work.
   flash)      def_prompt=262144; def_output=32768 ;;
-  chat-uncensored-q6) def_prompt=81920; def_output=16384 ;;   # ctx 131072, light thinking
+  chat-uncensored) def_prompt=147456; def_output=32768 ;;   # same ctx as chat (196608)
   small)      def_prompt=118784; def_output=8192  ;;   # 126976 <= 131072 (~4k spare); prefill ~240 t/s, so a cold 100k prompt takes ~7 min
   small-uncensored) def_prompt=20480;  def_output=8192  ;;   # Gemma 12B on Titan X, ctx 32768 (20480+8192, ~4k spare)
   *)          def_prompt=32768;  def_output=8192  ;;  # conservative fallback for unlisted models
@@ -95,30 +95,31 @@ budget_for() {
 export SEARCH_SUBAGENT_MODEL="${SEARCH_SUBAGENT_MODEL-small}"
 
 # Server-side default effort per model (config/llama-swap.base.yaml, config/strata/flash.json)
-# and the extra per-effort /model entries. chat-uncensored-q6 (Qwen3.6) only honours on/off.
+# and the extra per-effort /model entries. chat-uncensored mirrors chat
+# (Qwen4, pinned low); small-uncensored only honours on/off.
 default_effort_for() {
   case "$1" in
     flash) echo high ;;
     coding|big) echo medium ;;
-    chat) echo low ;;
+    chat|chat-uncensored) echo low ;;
     *) echo "" ;;
   esac
 }
 efforts_for() {
   case "$1" in
     flash|coding|big) echo "none low medium high xhigh" ;;
-    chat) echo "none high xhigh" ;;   # Qwen4's template has no medium (low is the default)
-    chat-uncensored-q6|small-uncensored) echo "none" ;;
+    chat|chat-uncensored) echo "none high xhigh" ;;   # Qwen4's template has no medium (low is the default)
+    small-uncensored) echo "none" ;;
     *) echo "" ;;
   esac
 }
 vision_for() {
   case "$1" in
-    coding|chat|big|flash|small|small-uncensored) echo true ;;
+    coding|chat|chat-uncensored|big|flash|small|small-uncensored) echo true ;;
     *) echo false ;;
   esac
 }
-MODELS="coding chat big flash small small-uncensored chat-uncensored-q6"
+MODELS="coding chat big flash small small-uncensored chat-uncensored"
 
 # COPILOT_MODEL may be a base model (flash) or an effort entry (flash-low); split it.
 sel_model="$COPILOT_MODEL"; sel_base="$COPILOT_MODEL"; sel_effort=""

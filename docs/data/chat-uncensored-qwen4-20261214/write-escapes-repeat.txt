@@ -1,0 +1,6 @@
+write_escapes x20 per model (toolcall-suite.py case, temp 0.6/top_p 0.95/top_k 20), 2026-12-14
+Every failure = model chose run_shell (e.g. printf > file) instead of write_file; finish=tool_calls.
+chat-uncensored  14/20 ok  (6 run_shell)
+chat (stock)     10/20 ok  (10 run_shell)
+=> stock Qwen4 behaviour, not a Heretic regression.
+Full suite --repeat 3: chat-uncensored 43/45, chat 44/45 (both fail forced_choice via the known loop).

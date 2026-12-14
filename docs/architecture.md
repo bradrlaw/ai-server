@@ -123,6 +123,7 @@ Notes:
 | `big` (→ high-quant/large) | llama-swap **TP profile** | both V100 | preempts `coding`+`chat` |
 | `small` (→ Qwen4-35B-A3B, experts in RAM) | llama-swap → llama-server | idx0 (Titan X stopgap) + host RAM | always-on, non-reasoning chat |
 | `flash` (→ Qwen3.8-Flash-Next 125B MoE) | llama-swap → Strata | both V100 | long-running agentic coder; preempts `coding`+`chat` |
+| `chat-uncensored` (→ Qwen4-35B-A3B Heretic v3) | llama-swap → llama-server | V100 #1 | uncensored `chat` twin (ADR-0047); evicts `coding` |
 | `embeddings` *(planned)* | TEI/Infinity | idx0 (16 GB+ card) | RAG + Immich + Open WebUI |
 | `whisper` (audio→text) *(planned)* | faster-whisper server | idx0 (16 GB+ card) | real-time STT |
 | `caption` (image→text) *(planned)* | VLM captioner | idx0 (16 GB+ card) | image metadata pipeline |

@@ -2163,6 +2163,12 @@ GGUF loading is NVMe/mmap-bound. The safe, worthwhile change is enabling the
 official **2400** in BIOS; chasing higher (2DPC-limited) speeds isn't worth the
 stability risk on a headless always-on box.
 
+**Update 2026-12-14 — XMP was unstable; it is off again.** XMP-3200 with 2 DIMMs per channel flipped
+single bits in RAM (about one per 1.3–6 GB copied, every core; ADR-0035 addendum). With XMP disabled the
+copy test is clean, and a STREAM re-run matches the 2133 MT/s numbers above (Copy 51360, Triad 38234 MB/s).
+Keep XMP off. Only try a manual 2400 if it passes a full memtest86+ run **and**
+`scripts/memcpy-bitflip-check.py 600`.
+
 ## DFlash2 vs MTP, and unified KV, on one V100 (2026-10-28)
 
 Prompted by the r/v100 BWE-fork post (`inscora/llama-superfast-v100-BWE-q8-dflash2`). Tested on our
@@ -2379,3 +2385,22 @@ Soak misses are unchanged in kind: `small`'s `repo_grep` picks `run_shell`; `cod
   `--media-allow-private-urls` is set. Base64 data URLs are unaffected. We set it in the `common`
   macro (owner's choice, ADR-0043 addendum), so localhost/LAN image URLs keep working.
 - `llama-server --version` prints `version: 1.1.1-dev (build 13237, commit e985837fb)`.
+
+## `chat-uncensored`: Qwen4-35B-A3B Heretic v3 vs stock `chat` (2026-12-14)
+
+Heretic v3 UD-Q4_K_XL ([ADR-0047](adr/0047-chat-uncensored-qwen4-heretic-v3.md)) on idx1, b13237, with `chat`'s flags
+(192k ctx, q8_0 KV, MTP n-max 2, effort low). It differs from stock in 44 dense tensors; experts, engram and MTP head are unchanged.
+
+| | `chat-uncensored` | `chat` |
+|---|---|---|
+| Decode, 3 story prompts | 106.6 / 87.2 / 113.9 t/s (MTP accept 63–71 %) | 113–120 t/s (ADR-0042) |
+| Prefill, 158.8k-token prompt | 1139 t/s; needle correct | – |
+| VRAM | 30.8 GB idle, 30.9 GB after the long prompt | ~30.8 GB |
+| Tool-call suite, 3 repeats | 43/45 | 44/45 |
+| `write_escapes` alone, 20 repeats | 14/20 | 10/20 |
+| Vision (shapes, colours, text) | correct | – |
+
+- Both models fail `forced_choice` the same way: Qwen4 loops to `max_tokens` under a forced `tool_choice`.
+- `write_escapes` failures are always `run_shell` (`printf > file`) chosen instead of `write_file`. Stock does it
+  more, so the edit did not cause it.
+- Raw data and the tensor-diff tools: `docs/data/chat-uncensored-qwen4-20261214/`.

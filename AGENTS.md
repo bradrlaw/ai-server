@@ -112,7 +112,9 @@ Read this first, then the detailed docs:
   until 2026-12-14 and named `fast` until 2026-08-24), `flash`
   (Qwen3.8-Flash-Next 125B MoE UD-Q4_K_XL on the **Strata** engine, `config/strata/flash.json`,
   dual-V100, 512k ctx, ~90 s load, ADR-0033; the long-running agentic coder and plan-build's default
-  implementer since `coder-next` was retired 2026-12-13, ADR-0044), `chat-uncensored-q6`.
+  implementer since `coder-next` was retired 2026-12-13, ADR-0044), `chat-uncensored` (Qwen4-35B-A3B
+  Heretic v3 UD-Q4_K_XL, same layout/flags as `chat` but on idx1, evicts `coding`; replaced the Qwen3.6
+  `chat-uncensored-q6` 2026-12-14, ADR-0047).
   The Gemma comparison slots `gemma-31b`/`gemma-26b` were retired 2026-12-13 (ADR-0045).
   Most Qwen3 models are **reasoning** models (thinking phase) — give generous `max_tokens`.
   The Qwen3.8 `coding`/`big` slots are pinned to `reasoning_effort=medium` in the base config

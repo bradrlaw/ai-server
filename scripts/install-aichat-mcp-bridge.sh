@@ -53,7 +53,7 @@ echo "Bridge health:"; curl -s http://127.0.0.1:8808/health || echo "  (not resp
 echo
 echo "Tools exposed:"; curl -s http://127.0.0.1:8808/tools | jq -r '.[].name' 2>/dev/null | sed 's/^/  /'
 echo
-echo "Done. aichat now has the comfyui-secure tools (default model: aiserver:chat-uncensored-q6)."
+echo "Done. aichat now has the comfyui-secure tools (default model: aiserver:chat-uncensored)."
 echo "If you edit $LF/mcp.json, re-run 'argc mcp start' in $LF to rebuild functions.json, then"
 echo "'sudo systemctl restart aichat-mcp-bridge'."
 
