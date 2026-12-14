@@ -39,6 +39,13 @@ Rules that keep it correct and general:
     ``<name>.meta.json`` ``defaults`` so an omitted param falls back to the UI
     value (the launcher applies these at render time). ``prompt`` stays
     required; ``seed`` is randomized on omit; ``input_image`` uploads on use.
+  * Text encoders whose title doesn't say Positive/Negative get their role from
+    the sampler input they feed (``positive`` / ``negative``), so graphs with
+    two untitled encoders (e.g. ``TextEncodeQwenImageEditPlus``) still expose
+    ``prompt`` and ``negative_prompt``.
+  * The graph's save ``filename_prefix`` is recorded as ``source_prefix`` in the
+    meta, so a later plain sync (status page) finds the newest render even when
+    the prefix isn't the workflow name with '_' -> '-'.
 
 Usage
 -----
@@ -232,6 +239,7 @@ def load_source_graph(
     from_media: Optional[str] = None,
     from_output: Optional[str] = None,
     output_dirs: Optional[list[Path]] = None,
+    workflow_dir: Path = DEFAULT_WORKFLOW_DIR,
 ) -> tuple[dict, str]:
     if from_api:
         p = Path(from_api)
@@ -246,9 +254,34 @@ def load_source_graph(
     if from_media:
         p = Path(from_media)
         return api_graph_from_media(p), str(p)
-    prefix = from_output or name.replace("_", "-")
+    prefix = from_output or default_source_prefix(name, workflow_dir)
     p = newest_media_with_prefix(prefix, output_dirs or DEFAULT_OUTPUT_DIRS)
     return api_graph_from_media(p), str(p)
+
+
+def default_source_prefix(name: str, workflow_dir: Path = DEFAULT_WORKFLOW_DIR) -> str:
+    """Render prefix a plain sync scans for: the `source_prefix` recorded by the
+    last import (the graph's own save prefix), else the name with '_' -> '-'."""
+    safe = re.sub(r"[^A-Za-z0-9_-]", "_", name)
+    meta_path = Path(workflow_dir) / f"{safe}.meta.json"
+    try:
+        prefix = json.loads(meta_path.read_text()).get("source_prefix")
+    except (OSError, json.JSONDecodeError, AttributeError):
+        prefix = None
+    if isinstance(prefix, str) and prefix.strip():
+        return prefix.strip()
+    return safe.replace("_", "-")
+
+
+def save_prefix(graph: dict) -> Optional[str]:
+    """The graph's save `filename_prefix`, or None unless exactly one distinct
+    concrete prefix is present (renders are found by this prefix on re-sync)."""
+    prefixes = {
+        v for node in graph.values() if isinstance(node, dict)
+        for k, v in _concrete_inputs(node).items()
+        if k == "filename_prefix" and isinstance(v, str) and v.strip()
+    }
+    return prefixes.pop().strip() if len(prefixes) == 1 else None
 
 
 def newest_media_with_prefix(prefix: str, output_dirs: list[Path]) -> Path:
@@ -331,8 +364,36 @@ def _resolve_string_source(graph: dict, node_id: str, input_name: str):
 # --------------------------------------------------------------------------- #
 # Templatize
 # --------------------------------------------------------------------------- #
+def _text_input_name(node: dict) -> Optional[str]:
+    """The prompt-text input of a text-encode node: 'text' (CLIPTextEncode) or
+    'prompt' (e.g. TextEncodeQwenImageEditPlus)."""
+    ins = node.get("inputs", {})
+    for cand in ("text", "prompt"):
+        if cand in ins:
+            return cand
+    return None
+
+
+def _linked_roles(graph: dict) -> dict[str, set[str]]:
+    """node_id -> the names of the inputs that consume it ('positive', 'negative', ...)."""
+    roles: dict[str, set[str]] = {}
+    for node in graph.values():
+        if not isinstance(node, dict):
+            continue
+        for inp, val in node.get("inputs", {}).items():
+            if _is_link(val):
+                roles.setdefault(str(val[0]), set()).add(inp)
+    return roles
+
+
 def _classify_text_encodes(graph: dict) -> dict[str, str]:
-    """Map CLIPTextEncode-ish node_id -> 'prompt' | 'negative_prompt' by title."""
+    """Map text-encode node_id -> 'prompt' | 'negative_prompt'.
+
+    The title decides first ("Positive"/"Negative"). Otherwise the node's role is
+    the sampler input it feeds (a node wired only into `negative` is the negative
+    prompt); anything else is assumed positive.
+    """
+    linked = _linked_roles(graph)
     roles: dict[str, str] = {}
     for nid, node in graph.items():
         if not isinstance(node, dict):
@@ -340,13 +401,16 @@ def _classify_text_encodes(graph: dict) -> dict[str, str]:
         ct = str(node.get("class_type", ""))
         if "TextEncode" not in ct and "CLIPTextEncode" not in ct:
             continue
-        if "text" not in node.get("inputs", {}):
+        if _text_input_name(node) is None:
             continue
         title = _title(node).lower()
+        consumers = linked.get(nid, set())
         if "negativ" in title:
             roles[nid] = "negative_prompt"
         elif "positiv" in title:
             roles[nid] = "prompt"
+        elif "negative" in consumers and "positive" not in consumers:
+            roles[nid] = "negative_prompt"
         else:
             roles[nid] = "prompt"  # default assume positive
     return roles
@@ -410,8 +474,9 @@ def templatize(graph: dict) -> tuple[dict, dict]:
         if not isinstance(node, dict):
             continue
         for inp, val in _concrete_inputs(node).items():
-            # Prompt/negative handled via text-encode roles + name below.
-            if inp in ("text",):
+            # Prompt/negative on text encoders are handled via their roles; a
+            # stray 'text' input elsewhere is too generic to expose.
+            if inp == "text" or (inp == "prompt" and nid in text_roles):
                 role = text_roles.get(nid)
                 if role and isinstance(val, str):
                     add_candidate(role, nid, inp, val)
@@ -430,7 +495,7 @@ def templatize(graph: dict) -> tuple[dict, dict]:
     for nid, role in text_roles.items():
         if any(c[0] == nid for c in candidates.get(role, [])):
             continue
-        r = _resolve_string_source(graph, nid, "text")
+        r = _resolve_string_source(graph, nid, _text_input_name(graph[nid]))
         if r:
             src_id, src_in = r
             val = graph[src_id]["inputs"][src_in]
@@ -575,6 +640,9 @@ def import_workflow(
         except json.JSONDecodeError:
             prior = {}
     meta = build_meta(safe, source, core, prior)
+    prefix = save_prefix(graph)
+    if prefix:
+        meta["source_prefix"] = prefix
     meta["hash"] = hashlib.sha256(templ_json.encode()).hexdigest()[:16]
     meta_json = json.dumps(meta, indent=2, sort_keys=True)
 
@@ -594,6 +662,7 @@ def import_workflow(
         "skipped": meta["report"]["skipped"],
         "defaults": meta["defaults"],
         "required": meta["required"],
+        "source_prefix": meta.get("source_prefix"),
         "schema_changed": schema_changed,
         "prior_params": sorted(prior_params),
         "new_params": sorted(new_params),
@@ -624,6 +693,8 @@ def _fmt_report(r: dict) -> str:
         for p, why in sorted(r["skipped"].items()):
             lines.append(f"    {p:16} : {why}")
     lines.append(f"required : {r['required']}")
+    if r.get("source_prefix"):
+        lines.append(f"resync   : newest '{r['source_prefix']}*' render")
     lines.append(f"defaults : {json.dumps(r['defaults'])}")
     if r["schema_changed"]:
         lines.append(
@@ -659,6 +730,7 @@ def main(argv=None):
         from_media=args.from_media,
         from_output=args.from_output,
         output_dirs=args.output_dir or DEFAULT_OUTPUT_DIRS,
+        workflow_dir=args.dest_dir,
     )
     result = import_workflow(args.name, graph, source,
                              dest_dir=args.dest_dir, dry_run=args.dry_run)

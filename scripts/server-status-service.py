@@ -768,7 +768,8 @@ def collect_workflows() -> list:
     sidecar <name>.meta.json written by scripts/comfyui_workflow_import.py:
     {id, name, exposed (param names), required, defaults, updated_at, has_meta,
      source_prefix}. source_prefix is the SaveImage/SaveVideo filename prefix the
-     one-click sync scans for the newest render (name with '_' -> '-').
+     one-click sync scans for the newest render: the prefix recorded by the last
+     import, else the name with '_' -> '-'.
     """
     out: list = []
     wf_dir = Path(COMFY_MCP_WORKFLOW_DIR)
@@ -786,6 +787,9 @@ def collect_workflows() -> list:
             except (json.JSONDecodeError, OSError):
                 meta = {}
         params = meta.get("params", {}) if isinstance(meta, dict) else {}
+        prefix = meta.get("source_prefix") if isinstance(meta, dict) else None
+        if not isinstance(prefix, str) or not prefix.strip():
+            prefix = wid.replace("_", "-")
         out.append({
             "id": wid,
             "name": meta.get("name", wid.replace("_", " ").title()),
@@ -794,7 +798,7 @@ def collect_workflows() -> list:
             "defaults": meta.get("defaults", {}),
             "updated_at": meta.get("updated_at"),
             "has_meta": bool(meta),
-            "source_prefix": wid.replace("_", "-"),
+            "source_prefix": prefix.strip(),
         })
     return out
 
@@ -890,13 +894,14 @@ def _sync_workflow(name: str, source: str = "", dry_run: bool = False) -> tuple[
     kwargs = {}
     media_exts = (".png", ".mp4", ".webm", ".webp", ".gif")
     if not src:
-        kwargs["from_output"] = None  # engine defaults to name's '-' prefix
+        kwargs["from_output"] = None  # engine uses the recorded source_prefix
     elif "/" in src or src.lower().endswith(media_exts):
         kwargs["from_media"] = src
     else:
         kwargs["from_output"] = src
     try:
-        graph, resolved = cwi.load_source_graph(safe, **kwargs)
+        graph, resolved = cwi.load_source_graph(
+            safe, workflow_dir=Path(COMFY_MCP_WORKFLOW_DIR), **kwargs)
         report = cwi.import_workflow(
             safe, graph, resolved,
             dest_dir=Path(COMFY_MCP_WORKFLOW_DIR), dry_run=dry_run,
