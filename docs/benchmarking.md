@@ -2223,6 +2223,17 @@ copy test is clean, and a STREAM re-run matches the 2133 MT/s numbers above (Cop
 Keep XMP off. Only try a manual 2400 if it passes a full memtest86+ run **and**
 `scripts/memcpy-bitflip-check.py 600`.
 
+**Cost of XMP off.** No bandwidth was measured with XMP on, so the gain it gave is unknown. The
+only workload that measurably follows host RAM speed is `small`, whose experts are in RAM (ADR-0046):
+- Decode went from 24.5–26.2 to 22.5–23.3 t/s, about 9% slower.
+- Prefill did not change (233–235 t/s on a 14.1k prompt).
+
+The rest is unaffected:
+- Every other LLM slot keeps all of its weights in VRAM. The engram (`-ot per_layer_token_embd=CPU`) is
+  only a small per-token lookup.
+- ComfyUI model loads and partial offload copy over PCIe 3.0 x16 (~12 GB/s), well below even the 2133
+  bandwidth of 38–51 GB/s.
+
 ## DFlash2 vs MTP, and unified KV, on one V100 (2026-10-28)
 
 Prompted by the r/v100 BWE-fork post (`inscora/llama-superfast-v100-BWE-q8-dflash2`). Tested on our
