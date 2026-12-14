@@ -122,3 +122,36 @@ Rollback copies:
 - Verified live after `set daily`: `chat`, `small` and `coding` all described a test PNG served at
   `127.0.0.1` and at the host's LAN address, via both `:9090` and LiteLLM `:4000` (12/12; HTTP 400
   "host is not a public address" before the change).
+
+## Addendum 2026-12-14: forced `tool_choice` can loop on `chat`
+- **Change:** b13237 honours a named `tool_choice` (`{"type":"function","function":{"name":...}}`);
+  b11819 ignored it and fell back to `auto` (ADR-0030). It is parsed into the same mode as
+  `"required"`, limited to that tool (`common/chat.cpp:340-384`).
+- **Mechanism:** in that mode the tool-call grammar is strict, not lazy
+  (`common/chat-auto-parser-generator.cpp:85-90, 363-369`): optional text, then a mandatory tool call.
+  End-of-generation is not allowed before the call. If the model starts answering in prose, it can't
+  stop, so it repeats itself until `max_tokens`.
+- **Measured** (prompt "Double the number 21.", `max_tokens` 4096, 20 runs each):
+
+  | Slot | Named tool | `"required"` | No `tool_choice` |
+  |---|---|---|---|
+  | `chat` (Qwen4) | 16 calls, 4 loops | 14 calls, 6 loops | 0 loops (5 calls, 15 text answers) |
+  | `coding` | 19 calls, 1 loop | 20 calls | not run |
+
+  The loop is "**Answer: 42** Want me to do anything else…" repeated, with almost no reasoning.
+  Sampling doesn't fix it: the model-card thinking settings gave 2/20 loops, `presence_penalty` 1.5
+  gave 6/20. This is the `forced_choice` miss in the suite (`chat` 42/45 in the ADR-0045 pool test).
+- **Impact:** only callers that force a tool, for example LangChain `with_structured_output` in
+  function-calling mode, Instructor's tools mode, or an OpenClaw request asking for a required tool.
+  With no `max_tokens` the reply can run until the 196K context fills, holding `chat`'s single daily
+  slot for a long time. That duration is an estimate; I didn't run it.
+- **Current clients don't force tools:**
+  - Copilot CLI BYOK 1.0.114: a live session captured at llama-swap sent no `tool_choice` and
+    `max_tokens` 32768.
+  - Open WebUI only forwards `tool_choice` when an API caller supplies it, in both tool modes.
+  - The repo's scripts don't set it.
+- **Decision (owner, 2026-12-14):** document only; no LiteLLM hook. Options if a client ever needs
+  forced tools on `chat`:
+  - cap `max_tokens` on forced requests in `custom_hooks.py`;
+  - downgrade forced to `auto` (the model then often answers in text);
+  - send those requests to `coding`.

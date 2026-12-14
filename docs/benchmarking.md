@@ -1836,6 +1836,8 @@ differences are not a regression:
   2/2 on B is therefore noise, not a fix. `"tool_choice": "required"` *is* honoured (b11819:
   `coding` 20/20, `chat` 38/40, `small` 20/20; b9850 not measured). Data:
   `live/toolchoice-spot-B.txt`, script `harness/toolchoice-spot.py`.
+  **Changed in b13237:** the named form is now honoured, and a forced call can loop to `max_tokens`
+  on Qwen4 `chat`. See the ADR-0043 2026-12-14 addendum.
 - **Completion length.** `chat`'s suite completions are the same length on both builds (median 203
   tokens on A, 216 on B), so b11819 does not make the thinking longer.
 
