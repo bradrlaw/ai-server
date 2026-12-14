@@ -1791,7 +1791,8 @@ state (coding + chat + small) with no manual step. Runs at most once per idle pe
 **Release on request (ADR-0048).** An LLM requested inside that 300 s window used to crash on load
 (out of memory, HTTP 500) until the watchdog ran. llama-swap now launches every model through
 `scripts/gpu-preflight.py`: if a ComfyUI process holds more than 1 GiB on the model's card, it
-writes `/srv/ai/var/free-gpu/gpu<N>.request`. The hook polls that every 0.5 s (and asks even an instance holding almost nothing, if its hook dropped a `gpu<N>.hook.<pid>` marker, since a render may have just been submitted):
+writes `/srv/ai/var/free-gpu/gpu<N>.request`. It also asks instances holding almost nothing if their hook has
+dropped a `gpu<N>.hook.<pid>` marker, since a render may have just been submitted. The hook polls every 0.5 s:
 - **Idle:** it releases its models, cancels its pending `FREE_GPU_RESTORE` warm-up and acks `released`.
   The model then loads about 1–2 s later.
 - **Rendering:** it acks `busy`, and the preflight fails the load at once (exit 75, HTTP 500) instead of
