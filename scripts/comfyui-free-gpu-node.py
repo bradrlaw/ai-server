@@ -191,7 +191,7 @@ async def _free_gpu():
     """Unload only the llama-swap model(s) squatting on ComfyUI's card.
 
     Keeps FREE_GPU_KEEP models (default chat + small, on idx2/idx0) resident and
-    unloads everything else running (idx1 `coding`, or a split `big`/`coder-next`)
+    unloads everything else running (idx1 `coding`, or a split `big`/`flash`)
     via llama-swap's per-model endpoint. Ignores failures — never blocks a run.
     """
     import aiohttp
