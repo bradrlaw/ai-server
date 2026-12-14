@@ -1180,7 +1180,7 @@ Install/update: `sudo /srv/ai/scripts/install-llama-swap-service.sh`.
 | `coding` | Qwen3.8-27B **Q6_K + MTP**         | idx1        | 163840 | ~30.7 GB (q8_0 KV, MTP self-spec) |
 | `chat`   | Qwen4-35B-A3B **UD-Q4_K_XL + MTP** (Q8_0 engram in host RAM) | idx2 | 196608 | ~30.8 GB (q8_0 KV, MTP self-spec), effort low; alias `qwen4` |
 | `big`    | Qwen3.8-27B **UD-Q8_K_XL + MTP** (split) | idx1+idx2   | 262144 | ~51 GB (23+28), f16 KV, ttl 300s |
-| `small`   | **Gemma-4-12B** dense QAT UD-Q4_K_XL | idx0 (Titan X) | 32768 | ~6.3 GB weights, always-on, `--reasoning-budget 0`, MTP draft stripped (crashes on Maxwell). Titan X stopgap: the Gemma-4-26B-A4B MoE returns with a 16 GB+ card (ADR-0017); the old `small-12b` fallback was removed as a duplicate meanwhile |
+| `small`   | **Qwen4-35B-A3B** UD-Q4_K_XL, routed experts in host RAM (`--cpu-moe`) | idx0 (Titan X) + RAM | 131072 | ~6.9 GB VRAM, always-on, `--reasoning-budget 0` (thinking off), no MTP (crashes on Maxwell). ~25 t/s decode, ~240 t/s prefill; shares `chat`'s weight files. Was Gemma-4-12B dense (32k) until 2026-12-14 (ADR-0046) |
 
 The Gemma comparison slots `gemma-31b` (Gemma-4-31B) and `gemma-26b` (Gemma-4-26B-A4B MoE)
 were retired 2026-12-13 (ADR-0045). The 31B weights moved to `models/cold/gemma-4-31b`; the 26B
@@ -1199,7 +1199,7 @@ the short name (`chat`, `coding`, …) so the plan-build MCP tool, llama-swap ro
 | `qwen4-high`       | `qwen4-high (chat, effort high)` |
 | `big`              | `big (Qwen3.8-27B UD-Q8_K_XL)` |
 | `flash`            | `flash (Qwen3.8-Flash-Next 125B MoE)` |
-| `small`            | `small (Gemma-4-12B)` |
+| `small`            | `small (Qwen4-35B-A3B, Titan X)` |
 
 (The `plan-build` MCP tool carries the same labels in its output bylines/param hints via its
 `MODEL_LABELS` map — keep the two in sync if a model is swapped.)
@@ -1209,9 +1209,10 @@ every set, so it's never evicted by V100 traffic and runs CONCURRENTLY with the 
 V100 sets: `qq: c & h` (daily, heavy-coding and agentic), `qw: w & h`, `max: b` (big splits both V100s), `fn: fl` (flash on Strata, both
 V100s; `cn` for coder-next was removed with it, ADR-0044). Verified 2026-07-02: coding(idx1)+chat(idx2)+small(P100) all co-resident; after the
 2026-07-22 swap `small` (MoE) used ~15.3 GB on the P100 (was ~7.7 GB as the 12B). Since the
-P100 died (2026-07-27) idx0 is the 12 GB Titan X stopgap and `small` is the dense 12B again
-(~6.3 GB weights; peak ~10.3 GB with heavy-coding's 2 × 32k slots). `small` answers
-immediately (Gemma reasoning disabled).
+P100 died (2026-07-27) idx0 is the 12 GB Titan X stopgap. `small` was the dense 12B until
+2026-12-14 and is now Qwen4-35B-A3B with its routed experts in host RAM (ADR-0046): ~6.9 GB at
+128k, 9.1 GB with heavy-coding's 2 × 128k slots. `small` answers immediately (thinking off via
+`--reasoning-budget 0`, which also ignores a per-request `reasoning_effort`).
 
 **Gemma-4 note:** Gemma-4 is a **hybrid reasoning** model (thoughts land in `reasoning_content`).
 `small` sets `--reasoning-budget 0` to skip thinking for snappy chat. The Gemma slots use QAT UD-Q4_K_XL (unsloth) — 4-bit quality
@@ -1366,7 +1367,8 @@ output tokens; **non-thinking** models don't, so their output cap can be smaller
 | `chat`       | 196608 | yes | 147456 | 32768 | 180224 (~16k spare) |
 | `big`        | 262144 | yes | 163840 | 32768 | 196608 (~65k spare) |
 | `flash`      | 524288 (Strata) | yes (effort high) | 262144 | 32768 | 294912 (prompt capped for prefill time) |
-| `small`       | 32768 | **no** |  20480 |  8192 | 28672 (~4k spare) |
+| `small`      | 131072 | **no** | 118784 |  8192 | 126976 (~4k spare; prefill ~240 t/s, ADR-0046) |
+| `small-uncensored` | 32768 | yes | 20480 | 8192 | 28672 (~4k spare) |
 | *(other)*    | — | — | 32768 | 8192 | conservative fallback |
 
 Notes:
@@ -1395,7 +1397,7 @@ different GPU — so the driver keeps reasoning while subagents work **in parall
 | --- | --- | --- |
 | V100 idx1 | `coding` (default `COPILOT_MODEL`) | primary driver |
 | V100 idx2 | `chat` | task/general subagent |
-| idx0 (Titan X stopgap) | `small` (Gemma-4-12B dense; the 26B MoE while the P100 lived) | explore/search subagent (always warm) |
+| idx0 (Titan X stopgap) | `small` (Qwen4-35B-A3B, experts in RAM, no thinking; Gemma-4-12B until 2026-12-14) | explore/search subagent (always warm) |
 
 Because `small`/`chat` live on separate cards from the driver, subagents run with no
 contention, no eviction, and (for `small`) zero cold-start (the status service's keeper
@@ -2008,7 +2010,7 @@ and injects the LiteLLM key into Hermes' live config.
   lists `chat`/`coding`/`small`;
   `agents.defaults.model.primary = litellm/chat`, `fallbacks = [litellm/coding]`.
 - Each model's `contextWindow` is the server's per-request `--ctx-size` in daily mode
-  (`chat` 98304, `coding` 163840, `small` 32768), never more — a larger claim makes
+  (`chat` 196608, `coding` 163840, `small` 131072), never more — a larger claim makes
   OpenClaw send prompts llama.cpp rejects instead of compacting first. Seeding never
   overwrites the live config, so after a ctx change also edit
   `openclaw/state/openclaw.json` (+ `.last-good`) and

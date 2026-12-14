@@ -83,13 +83,14 @@ Power caps (ADR-0009): V100 idx1 175W, idx2 225W (dual-fan shroud, 2026-10-19), 
 | V100 #1 | 1 / bus03 | Qwen3.8-27B **coding** (Q6_K + MTP, 160k ctx) | ~30.7 GB (q8_0 KV, MTP) | ~1.3 GB |
 | V100 #2 | 2 / bus04 | Qwen4-35B-A3B **chat** (UD-Q4_K_XL + MTP, 192k ctx; engram in host RAM) | ~30.8 GB (q8_0 KV, MTP) | ~1.2 GB |
 | both V100 | 1+2 | *Occasional* big/high-quant (TP=2 `-sm layer`) | preempts the two above | — |
-| GTX Titan X 12 GB (stopgap) | 0 / bus01 | **Gemma-4-12B `small`** (always-on, 32k ctx/slot, no MTP) | ~6.3 GB weights; peak ~10.3 GB with 2 × 32k slots full | ~2 GB |
+| GTX Titan X 12 GB (stopgap) | 0 / bus01 | **Qwen4-35B-A3B `small`** (always-on, routed experts in host RAM, 128k ctx/slot, no MTP) | ~6.9 GB at 128k; 9.1 GB with 2 × 128k slots | ~3 GB |
 
 **idx0 is a stopgap.** The Tesla P100-16GB died on 2026-07-27 (HBM2 ECC failure,
 [ADR-0017](adr/0017-p100-hbm-ecc-death-titan-x-stopgap.md)). A spare 12 GB GTX Titan X (Maxwell,
-sm_52) replaced it. It can't run the llama.cpp MTP `draft-mtp` path, so `small` is the dense
-Gemma-4-12B QAT (`--reasoning-budget 0`) with no draft, at 32k ctx (2 slots × 32k in
-heavy-coding/agentic, which peaks at ~10.3 of 12 GB). That leaves **no room for the aux mix below**.
+sm_52) replaced it. It can't run the llama.cpp MTP `draft-mtp` path. Since 2026-12-14 `small` is
+Qwen4-35B-A3B (`--reasoning-budget 0`) with all routed experts in host RAM (`--cpu-moe`,
+[ADR-0046](adr/0046-small-qwen4-experts-in-ram.md)): ~25 t/s, ~240 t/s prefill, 128k ctx. Until
+then it was the dense Gemma-4-12B QAT at 32k. That leaves **no room for the aux mix below**.
 
 **Planned aux budget (Phase 4; needs a 16 GB+ idx0 card — co-resident, on-demand):** this was sized
 for the P100. It applies again only when a 16 GB+ card returns to idx0
@@ -120,7 +121,7 @@ Notes:
 | `chat` (→ Qwen4-35B-A3B) | llama-swap → llama-server | V100 #2 | fast MoE; reasoning model (effort low) |
 | `qwen4-high` (→ `chat` @ effort high) | LiteLLM virtual model | V100 #2 | same slot, deeper thinking |
 | `big` (→ high-quant/large) | llama-swap **TP profile** | both V100 | preempts `coding`+`chat` |
-| `small` (→ Gemma-4-12B) | llama-swap → llama-server | idx0 (Titan X stopgap) | always-on, non-reasoning chat |
+| `small` (→ Qwen4-35B-A3B, experts in RAM) | llama-swap → llama-server | idx0 (Titan X stopgap) + host RAM | always-on, non-reasoning chat |
 | `flash` (→ Qwen3.8-Flash-Next 125B MoE) | llama-swap → Strata | both V100 | long-running agentic coder; preempts `coding`+`chat` |
 | `embeddings` *(planned)* | TEI/Infinity | idx0 (16 GB+ card) | RAG + Immich + Open WebUI |
 | `whisper` (audio→text) *(planned)* | faster-whisper server | idx0 (16 GB+ card) | real-time STT |

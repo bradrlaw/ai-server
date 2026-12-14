@@ -50,7 +50,7 @@ TOKEN_BUDGETS = {
     "big":        (163840, 32768),
     "flash":      (262144, 32768),
     "coder-next": (98304, 32768),   # retired 2026-12-13 (ADR-0044); for re-runs from cold weights
-    "small":      (20480, 8192),
+    "small":      (118784, 8192),
 }
 DEFAULT_BUDGET = (32768, 8192)
 

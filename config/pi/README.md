@@ -65,7 +65,7 @@ In interactive mode, `/model` lists the `aiserver` models below.
 | `coding`     | Qwen3.8-27B dense          | V100 idx1    | best quality, slowest, reasoning       |
 | `chat`       | Qwen4-35B-A3B MoE          | V100 idx2    | near-coding quality, much faster, reasoning |
 | `flash`      | Qwen3.8-Flash-Next 125B MoE | both V100s  | long agentic coding, reasoning; preempts coding+chat (~90 s load) |
-| `small`      | Gemma-4-12B                | Titan X idx0 | always warm, non-reasoning             |
+| `small`      | Qwen4-35B-A3B (experts in RAM) | Titan X idx0 | always warm, non-reasoning         |
 
 Add more from the roster (`big`, `flash`, `chat-uncensored-q6`, …) by copying
 a model block and changing `id` (must match a LiteLLM model id exactly — ids are
@@ -89,7 +89,7 @@ Reasoning models run a thinking phase, so give them generous `maxTokens`
 
 `contextWindow` must not exceed what the server actually holds per request — the
 model's `--ctx-size` in `config/llama-swap.base.yaml` (daily mode): `coding`
-163840, `chat` 196608, `small` 32768. `flash` holds 524288 on the Strata engine, but
+163840, `chat` 196608, `small` 131072. `flash` holds 524288 on the Strata engine, but
 its template here uses 262144 because prefill runs at about 900 tok/s at depth (a full
 512K prompt takes about 10 min before the first token).
 A larger value makes pi send prompts that llama.cpp rejects ("exceeds the

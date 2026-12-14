@@ -163,63 +163,47 @@ models:
       --chat-template-kwargs '{"reasoning_effort":"medium"}'
       ${common}
 
-  # --- small: Gemma-4-26B-A4B MoE (QAT UD-Q4_K_XL) on the P100 (idx0) -------
-  # SWAPPED 2026-07-22 from the dense Gemma-4-12B to this MoE (25B total / ~3.8B
-  # active). On the P100 the MoE is strictly faster AND higher quality than the
-  # 12B: ~2x decode (~60 vs ~29 tok/s), 1.5-2x prefill (568 vs 286 tok/s @2k),
-  # 1.6-2x lower TTFT — because only ~3.8B params fire per token. Cost is VRAM:
-  # ~15.3GB of 16GB resident (all experts) vs 8.5GB for the 12B, so it is VRAM-
-  # bound on the P100: it can't do both large ctx AND high parallelism. Daily uses
-  # ctx 32768 + ub1024 @ P=1 -> 15.2GB (~1.2GB free, safe for always-on). The
-  # parallel overlays override ctx DOWN and cap at P=2 (agentic/heavy-coding: ctx
-  # 24576 @ P=2 -> ~15.4GB); P=4 OOMs, and 48k+ OOMs at P=1. Need >32k single-user
-  # context? That was the `small-12b` dense fallback (128k) — see the restore note.
-  # --reasoning-budget 0 keeps replies immediate (no thinking phase), matching the
-  # old `small` persona. Runs CONCURRENTLY with coding+chat (own card).
-  # MTP (2026-07-23): Gemma-4 has no embedded MTP head, so self-spec uses a SEPARATE
-  # ~460MB gemma4-assistant draft head (unsloth/ironbcc it-qat-assistant, Q8_0) via
-  # --model-draft + --spec-type draft-mtp. Measured +38% decode (~60 -> ~83 t/s @4k,
-  # n_max=1 sweet spot; n_max=2 drops acceptance on this MoE). Draft fits the P100
-  # (~15.9GB/16GB, ~0.45GB free at 32k) — the card is dedicated to `small` when this
-  # model is loaded, so we max VRAM. See docs/benchmarking.md "MTP on the `small`
-  # model". NB: MTP is single-stream only — the agentic/heavy-coding overlays run
-  # `small` at --parallel 2 and strip the draft (spec: none).
-  # TEMPORARY (2026-07-27): the P100 (idx0) failed with an uncorrectable HBM
-  # double-bit ECC error (Xid 48/64/62, page-retirement fatal, "GPU Reset
-  # Required") and was replaced by a stopgap 12GB GTX TITAN X (Maxwell sm_52).
-  # The 26B MoE UD-Q4_K_XL (~15.9GB) does NOT fit 12GB, so `small` temporarily
-  # serves the dense 12B (~6.3GB, fits with comfortable headroom). RESTORE the
-  # MoE block below when a 16GB+ card (P100/V100) returns to idx0. On a 16GB card
-  # also drop the heavy-coding/agentic `small` overlays back to ctx_size 24576
-  # (12k/slot): 2026-10-15 raised them to 65536 (32k/slot) for the dense 12B
-  # (audit C9), more than the MoE can hold (see the fit envelope above).
-  #   --model ${models_dir}/gemma-4-26b-a4b/gemma-4-26B-A4B-it-qat-UD-Q4_K_XL.gguf
-  #   --batch-size 2048 --ubatch-size 1024
-  #   --model-draft ${models_dir}/gemma-4-26b-a4b/mtp-draft/gemma-4-26B-A4B-it-assistant-Q8_0.gguf
-  # NB: the MTP draft (--spec-type draft-mtp) CRASHES on the Maxwell Titan X with a
-  # CUDA illegal-memory-access in common_speculative_impl_draft_mtp::draft (the
-  # draft ctx also fails to init: "Gemma4Assistant requires ctx_other to be set").
-  # So the draft is STRIPPED on all three idx0 models during the stopgap (slower
-  # decode, but it actually serves). RESTORE the draft lines with the 16GB+ card.
-  # `small-12b` REMOVED (2026-10-15): with `small` itself serving the dense 12B, it
-  # was a byte-identical duplicate (same GGUF/ctx/args) and was never in the matrix
-  # vars, so requesting it had undefined eviction. When the 16GB+ card returns and
-  # `small` goes back to the MoE, re-add it as the >32k-ctx dense fallback: the full
-  # block (128k ctx, 12B MTP draft n_max=1, ttl 600) is `fast-12b` in
-  # `git show 792ac46^:config/llama-swap.base.yaml`; rename it `small-12b`, add
-  # `f12: small-12b` to the matrix vars, make the idx0 slot `(f | fu | f12)` in every
-  # set, and re-add its LiteLLM + client entries (ADR-0017 2026-10-15 addendum).
+  # --- small: Qwen4-35B-A3B on the idx0 Titan X, experts in host RAM (ADR-0046) ---
+  # Same weights and Q8_0 engram as `chat` (shared page cache, no extra download).
+  # The 24.7 GB main shard can't fit the 12 GB Titan X (Maxwell sm_52, the stopgap
+  # for the P100 that died 2026-07-27), so --cpu-moe keeps all 41 layers' routed
+  # experts (20.4 GiB) in RAM; attention, shared experts, embeddings, KV and the
+  # mmproj stay on the card. Measured 2026-12-14 on b13237:
+  #   - decode 24.5-25.4 t/s single stream (Gemma-4-12B dense was 19.3), P=2 19 t/s each;
+  #   - prefill 230-250 t/s at ubatch 2048 on a 14.5k prompt (Gemma 129); ub1024 210, ub512 149;
+  #   - VRAM 9.1 GB at ctx 262144 P=2 with the mmproj on the GPU (~5.7 GB without it);
+  #   - keeping 11-13 expert layers on the GPU (--n-cpu-moe 28-30) only reached
+  #     26-27.6 t/s at ~10.7 GB, so it isn't worth the VRAM;
+  #   - no slowdown of `chat` when both decode at once (96 t/s alone and together);
+  #   - tool-call suite 44/45 (1 wrong tool), 3.6 s/call; vision works.
+  # RSS ~26 GB, mostly file-backed and shared with `chat`.
+  # Thinking OFF by default like the old Gemma `small`: --reasoning-budget 0 is the only
+  # server-side switch that works with Qwen4's template (--reasoning-effort none/off give
+  # HTTP 500 on plain requests). It also ignores per-request reasoning_effort; use `chat`
+  # or `qwen4-high` for thinking.
+  # NO MTP: the draft-mtp path crashes on the Maxwell Titan X (CUDA illegal memory access).
+  # On a 16 GB+ card at idx0, try --n-cpu-moe N (fewer layers in RAM) and the MTP draft.
+  # Rollback to the previous `small` (Gemma-4-12B dense, 32k; weights kept in
+  # models/gemma-4-12b): its block is in `git show e09ef69:config/llama-swap.base.yaml`.
   "small":
-    name: "Gemma-4-12B dense — fast non-reasoning chat (TITAN X stopgap)"
-    description: "Snappy general chat on the stopgap 12GB Titan X (idx0); dense 12B, no reasoning phase. Temporary replacement for the failed P100's 26B MoE. MTP draft disabled (crashes on Maxwell)."
+    name: "Qwen4-35B-A3B (experts in RAM) — fast non-thinking chat on the Titan X"
+    description: "Qwen4-35B-A3B MoE on the idx0 Titan X with routed experts in host RAM; thinking off, vision, 128k ctx. ~25 t/s decode, ~240 t/s prefill. MTP disabled (crashes on Maxwell)."
     env:
       - "CUDA_DEVICE_ORDER=PCI_BUS_ID"
       - "CUDA_VISIBLE_DEVICES=0"
     cmd: |
       ${llama-server}
-      --model ${models_dir}/gemma-4-12b/gemma-4-12B-it-qat-UD-Q4_K_XL.gguf
-      --mmproj ${models_dir}/gemma-4-12b/mmproj-F16.gguf
-      --ctx-size 32768
+      --model ${models_dir}/qwen4-35b-a3b/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf
+      --ple ${models_dir}/qwen4-35b-a3b/engram/Qwen4-35B-A3B-engram-Q8_0.gguf_file
+      --mmproj ${models_dir}/qwen4-35b-a3b/mmproj-F16.gguf
+      --image-max-tokens 1024
+      --load-mode mmap --lazy-mode on
+      -ot per_layer_token_embd=CPU
+      --cpu-moe
+      --threads 10
+      --ctx-size 131072
+      --cache-type-k q8_0
+      --cache-type-v q8_0
       --parallel 1
       --batch-size 2048 --ubatch-size 2048
       --reasoning-budget 0
