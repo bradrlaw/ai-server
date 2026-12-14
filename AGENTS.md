@@ -95,6 +95,8 @@ Read this first, then the detailed docs:
   mgmt `127.0.0.1:9090`); the active `config/llama-swap.yaml` the service reads is **generated**
   from the base + a mode overlay (`config/modes/*.yaml`) by `scripts/llama-swap-mode.py` and is
   **gitignored**. Edit the **base**, then re-render with `llama-swap-mode.py set <mode>`.
+  Every model launches through `scripts/gpu-preflight.py` (the `llama-server` macro), which asks an idle
+  ComfyUI holding that card to release it first (ADR-0048).
   **LiteLLM (`docker/litellm/config.yaml`) must have a matching `model_list` entry for every model
   you want clients to see;** restart the `litellm` container after edits.
 - **Serving modes (ADR-0015):** `daily` (balanced, every slot single-request),

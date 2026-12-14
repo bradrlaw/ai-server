@@ -64,6 +64,7 @@ sessions) don't re-litigate settled choices or lose the reasoning behind them.
 | [0045](0045-retire-gemma-comparison-slots-agentic-on-chat.md) | Retire the Gemma comparison slots (`gemma-31b`, `gemma-26b`); `agentic` mode pools on Qwen4 `chat` P=8 | Accepted |
 | [0046](0046-small-qwen4-experts-in-ram.md) | `small` becomes Qwen4-35B-A3B on the idx0 Titan X with routed experts in host RAM (`--cpu-moe`), thinking off, 128k | Accepted |
 | [0047](0047-chat-uncensored-qwen4-heretic-v3.md) | `chat-uncensored` becomes Qwen4-35B-A3B Heretic v3 UD-Q4_K_XL (replaces the Qwen3.6 heretic Q6 `chat-uncensored-q6`) | Accepted |
+| [0048](0048-gpu-preflight-comfyui-release-on-request.md) | llama-swap launches models through `gpu-preflight.py`, which asks an idle ComfyUI to release its cached models on that card (fails fast if it's rendering) | Accepted |
 
 ## Template
 Copy [`template.md`](template.md) for new records.
