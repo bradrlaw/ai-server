@@ -34,6 +34,7 @@ concurrent users" curve popularised by Alex Ziskind's local-LLM videos.
 - [Candidate eval — ThinkingCap-Qwen3.6-27B (token-efficient fine-tune) vs the `coding` base (2026-07-26)](#candidate-eval--thinkingcap-qwen36-27b-token-efficient-fine-tune-vs-the-coding-base-2026-07-26)
 - [ComfyUI V100 power-cap sweep — does generation benefit from more watts? (2026-08-04)](#comfyui-v100-power-cap-sweep--does-generation-benefit-from-more-watts-2026-08-04)
 - [MiniMax-H3 video — native fp16 on V100 (`--fp16-unet` + overflow fix, 2026-08-27)](#minimax-h3-video--native-fp16-on-v100---fp16-unet--overflow-fix-2026-08-27)
+- [Qwen-Image-Edit — native fp16 on V100 (`--fp16-unet` + overflow fix, 2026-12-14)](#qwen-image-edit--native-fp16-on-v100---fp16-unet--overflow-fix-2026-12-14)
 - [Qwen3.8-27B migration — `coding` + `big` benchmark suite (2026-08-15)](#qwen38-27b-migration--coding--big-benchmark-suite-2026-08-15)
   - [Single-stream throughput (llama-bench, raw — no MTP), pp512 / tg128 t/s](#single-stream-throughput-llama-bench-raw--no-mtp-pp512--tg128-ts)
   - [MTP self-speculative decode (echo-heavy `code` prompt)](#mtp-self-speculative-decode-echo-heavy-code-prompt)
@@ -1515,6 +1516,59 @@ sustained heavy video the payoff is small and it pushes HBM into the ~87 °C thr
 **175 W stays the default** (matching the T2I/video power-cap conclusion above: the lever for long
 jobs is cooling, not power). The cap is global per-card, applied at boot by `gpu-fan-control`, and
 resets to 175 W on reboot; raise it (`nvidia-smi -pl`) only for a supervised light-clip session.
+
+## Qwen-Image-Edit — native fp16 on V100 (`--fp16-unet` + overflow fix, 2026-12-14)
+
+The owner hit it on `comfyui-open`: Qwen-Image-Edit came out **black** with the fp16 toggle on and
+was fine with it off. QwenImage only whitelists bf16/fp32, so `--fp16-unet` forces a dtype the model was
+never built for. No overflow handling exists in ComfyUI 0.48.2. We wrote our own node,
+`scripts/comfyui-qwen-image-fp16-node.py` → `custom_nodes/qwen_image_fp16_fix.py` (ADR-0049).
+
+**Where it overflows** (fp32 forward hooks, max |value| over 60 blocks × 4 steps; fp16 max = 65504):
+
+| tensor | max | | tensor | max |
+|---|---:|---|---|---:|
+| image residual stream | 3.6e9 | | `to_out.0` | 3.05e5 |
+| text residual stream | 2.4e10 | | `add_k_proj` | 1.52e5 |
+| `img_mlp` fc2 | 2.6e7 | | `txt_mlp` fc1 | 5.96e4 (close) |
+| `to_add_out` | 7.7e6 | | `add_v_proj` | 4.5e4 |
+| `txt_mlp` fc2 | 1.24e6 | | `add_q_proj`, `to_q`, img fc1, `mod` | ≤ 3.3e4 |
+
+**Fix (exact math, no clamping):**
+- The residual streams stay in fp32. They are far too large for any fixed scale.
+- The overflowing linears run in fp16 as `W(x/K) + b/K`, then get multiplied by K in fp32. K is a
+  power of two (32–4096), so the division is exact.
+- q/k RMSNorm runs in fp32. v stays scaled through attention, which is linear in v.
+- An overflow flag accumulates on the GPU. If it trips, the step reruns with K ×256, then ×65536.
+
+**Results:** Qwen-Image-Edit-2509 fp8 + Lightning 4-step LoRA, 1024² edit, the owner's graph, one V100
+(idx1), ComfyUI 0.48.2, torch 2.8.0+cu128.
+
+| mode | time per render | PSNR vs fp32 | image |
+|---|---|---:|---|
+| fp32 fallback (default) | 77.7–79.5 s | ref | ok |
+| bf16 weights (emulated, fp32 compute) | 72.8 s | 30.9 dB | ok |
+| `--fp16-unet`, no fix | 15.4 s warm | — | **black** |
+| `--fp16-unet` + fix | **18.7 s** warm (25.9 s first run) | **28.5 dB** | ok |
+| `--fp16-unet` + fix, GGUF Q8_0 (2509) | 20.9 s warm (172 s first load) | 25.4 dB* | ok |
+
+\* Compared against the fp8 file's fp32 render. Part of the gap is the different quantization.
+
+- The fix costs about 20% over the broken fp16 run and is about **3–4× faster than fp32**. Its drift
+  from fp32 is about the same as bf16's, and crops look the same.
+- **Retry path verified:** with K deliberately set too low, all 4 steps overflowed. Each reran at the
+  boosted K and gave the same image (43 dB vs the normal run). A step that overflows even at ×65536
+  logs a warning.
+- **Memory is the hard constraint.** With 39 GB of fp16 weights staged on a 32 GB card, dynamic VRAM
+  (comfy_aimdo) leaves only about 1.1–1.3 GB for activations on warm runs, whatever the model's
+  `memory_required` says.
+  - A first version cast fp32 copies of the overflowing linears and synced per linear. It was correct
+    but OOMed on every second render.
+  - The shipped version casts each weight once per call. It keeps the FFN hidden layer in fp16
+    (pre-scaled for fc2) and chunks only the fp32 GELU input (2048 tokens). Its peak is about
+    750–980 MB, against about 790 MB unfixed. Five back-to-back renders ran with no OOM.
+- Plain Qwen-Image (text-to-image) uses the same model class but was not rendered. Qwen-Image 2.1
+  (`qwen_image21`) is a separate module and is not patched.
 
 ## Qwen3.8-27B migration — `coding` + `big` benchmark suite (2026-08-15)
 
