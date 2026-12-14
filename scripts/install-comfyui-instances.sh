@@ -19,9 +19,12 @@ if [[ $EUID -ne 0 ]]; then
 fi
 
 echo "==> Sanity checks"
-for f in comfyui-open.service comfyui-secure.service comfyui-secure-extra-paths.yaml comfyui-free-gpu-node.py; do
+for f in comfyui-open.service comfyui-secure.service comfyui-secure-extra-paths.yaml comfyui-free-gpu-node.py comfyui-minimax-h3-fp16-node.py; do
   [[ -f "$SRC/$f" ]] || { echo "missing $SRC/$f" >&2; exit 1; }
 done
+# Both units run ComfyUI 0.48 from this venv (ADR-0041); venvs/comfyui is the
+# 0.30.1 rollback venv.
+[[ -x /srv/ai/venvs/comfyui-048/bin/python ]] || { echo "missing venv /srv/ai/venvs/comfyui-048" >&2; exit 1; }
 [[ -d "$COMFY/custom_nodes_secure/ComfyUI-Login" ]] || {
   echo "ComfyUI-Login not found in $COMFY/custom_nodes_secure — run the (non-sudo) setup first." >&2; exit 1; }
 for d in output-open input-open temp-open output-secure input-secure temp-secure user; do
@@ -45,6 +48,9 @@ QWEN_NODES=/srv/ai/comfyui-qwen/custom_nodes_qwen
 if [[ -d "$QWEN_NODES" ]]; then
   install -m 0644 -o brad -g brad "$SRC/comfyui-free-gpu-node.py" "$QWEN_NODES/free_gpu.py"
 fi
+
+echo "==> Installing the MiniMax-H3 fp16 fix (custom node; active only with --fp16-unet)"
+install -m 0644 -o brad -g brad "$SRC/comfyui-minimax-h3-fp16-node.py" "$COMFY/custom_nodes/minimax_h3_fp16_fix.py"
 
 echo "==> Stopping & disabling the old single-instance comfyui.service (if present)"
 systemctl stop    comfyui.service 2>/dev/null || true

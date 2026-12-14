@@ -13,12 +13,12 @@ instance gets its own port + temp/output/user dirs + sqlite db. Restores daily
 llama-swap models on exit.
 
 Usage (comfyui venv python):
-  /srv/ai/venvs/comfyui/bin/python scripts/comfyui-gpu-bench.py
+  /srv/ai/venvs/comfyui-048/bin/python scripts/comfyui-gpu-bench.py
 """
 import argparse, json, os, re, signal, subprocess, sys, threading, time, urllib.request, urllib.error
 from datetime import datetime
 
-VENV_PY = "/srv/ai/venvs/comfyui/bin/python"
+VENV_PY = "/srv/ai/venvs/comfyui-048/bin/python"
 COMFY_MAIN = "/srv/ai/comfyui/main.py"
 COMFY_DIR = "/srv/ai/comfyui"
 SWAP = "http://127.0.0.1:9090"

@@ -21,7 +21,7 @@
 set -euo pipefail
 
 COMFYUI="${COMFYUI_PATH:-/srv/ai/comfyui}"
-VENV="${COMFYUI_VENV:-/srv/ai/venvs/comfyui}"
+VENV="${COMFYUI_VENV:-/srv/ai/venvs/comfyui-048}"
 PY="$VENV/bin/python"
 PIP="$VENV/bin/pip"
 BACKUPS="$COMFYUI/backups"
