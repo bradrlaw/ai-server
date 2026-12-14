@@ -47,6 +47,14 @@
 - **Vision:** works; a 2-sentence description took 12.2 s.
 - **RAM:** the process RSS is about 26 GB. It is mostly file-backed and shared with `chat`; about 103 GB stayed available.
 - **Data:** `docs/data/qwen4-small-idx0-20261214/`.
+- **These numbers were taken with XMP on.** XMP was turned off on 2026-12-14 because it flipped bits
+  ([ADR-0035](0035-kernel-crash-hardening.md) addendum). Re-measured with XMP off (RAM at 2133 MT/s, same
+  production config):
+  - Decode is 22.5–23.3 t/s over 3 × 500 tokens, about 9% slower than 24.5–26.2.
+  - Prefill is unchanged: 233–235 t/s on a 14.1k-token prompt.
+
+  Decode streams about 0.5 GB of expert weights from RAM per token, so it follows RAM bandwidth. Prefill
+  runs on the GPU and doesn't.
 
 ## Consequences
 - The same model family as `chat`, so tool calling and answers are much stronger than Gemma 12B,
