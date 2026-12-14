@@ -24,7 +24,7 @@ border:1px solid var(--border)}.mtp-on{color:var(--teal);border-color:rgba(0,212
 </style></head>
 <body>
 <h1>local-dungeon-web</h1>
-<p class="sub"><span class="navcur">scoreboard</span> &middot; <a href="RESULTS.html">results</a> &middot; <a href="PLAYTEST.html">playtest</a><br>Model-eval comparison &middot; 24 run(s) &middot; sorted by objective score, then design, then decode speed</p>
+<p class="sub"><span class="navcur">scoreboard</span> &middot; <a href="RESULTS.html">results</a> &middot; <a href="PLAYTEST.html">playtest</a><br>Model-eval comparison &middot; 27 run(s) &middot; sorted by objective score, then design, then decode speed</p>
 <div class="wrap"><table>
   <thead><tr>
     <th class="l">Model / weights</th><th>Objective</th><th>Design</th><th>MTP</th>
@@ -47,6 +47,54 @@ border:1px solid var(--border)}.mtp-on{color:var(--teal);border-color:rgba(0,212
       <td>stop</td>
       <td class="name">2026-07-28</td>
       <td class="l"><a href="outputs/chat/index.html">output</a></td>
+    </tr>
+    <tr>
+      <td class="l"><a href="outputs/qwen4-q4kxl-r2/run.html"><span class="model">qwen4</span></a>
+        <div class="name">Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf</div></td>
+      <td><span class="score">41/41</span> <span class="name">100%</span></td>
+      <td><span class="name">—</span></td>
+      <td><span class="pill mtp-on">on</span> <span class="name">81%</span></td>
+      <td>32335 B</td>
+      <td>12181</td>
+      <td>468.0 ms</td>
+      <td>1739.5</td>
+      <td>118.8</td>
+      <td>103.1 s</td>
+      <td>stop</td>
+      <td class="name">2026-12-13</td>
+      <td class="l"><a href="outputs/qwen4-q4kxl-r2/index.html">output</a></td>
+    </tr>
+    <tr>
+      <td class="l"><a href="outputs/qwen4-q4kxl-r3/run.html"><span class="model">qwen4</span></a>
+        <div class="name">Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf</div></td>
+      <td><span class="score">41/41</span> <span class="name">100%</span></td>
+      <td><span class="name">—</span></td>
+      <td><span class="pill mtp-on">on</span> <span class="name">80%</span></td>
+      <td>31387 B</td>
+      <td>13034</td>
+      <td>469.2 ms</td>
+      <td>1734.7</td>
+      <td>117.9</td>
+      <td>111.2 s</td>
+      <td>stop</td>
+      <td class="name">2026-12-13</td>
+      <td class="l"><a href="outputs/qwen4-q4kxl-r3/index.html">output</a></td>
+    </tr>
+    <tr>
+      <td class="l"><a href="outputs/qwen4-q4kxl-r1/run.html"><span class="model">qwen4</span></a>
+        <div class="name">Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf</div></td>
+      <td><span class="score">41/41</span> <span class="name">100%</span></td>
+      <td><span class="name">—</span></td>
+      <td><span class="pill mtp-on">on</span> <span class="name">78%</span></td>
+      <td>33372 B</td>
+      <td>14896</td>
+      <td>495.1 ms</td>
+      <td>1644.1</td>
+      <td>115.6</td>
+      <td>129.5 s</td>
+      <td>stop</td>
+      <td class="name">2026-12-13</td>
+      <td class="l"><a href="outputs/qwen4-q4kxl-r1/index.html">output</a></td>
     </tr>
     <tr>
       <td class="l"><a href="outputs/flash-1m-r1/run.html"><span class="model">flash</span></a>
@@ -418,7 +466,7 @@ border:1px solid var(--border)}.mtp-on{color:var(--teal);border-color:rgba(0,212
     </tr>
   </tbody>
 </table></div>
-<p class="foot">Generated 2026-10-27T07:48:16+00:00 by scripts/eval-summary.py.
+<p class="foot">Generated 2026-12-13T09:28:54+00:00 by scripts/eval-summary.py.
 Objective = automated check.py. Design = manual 0–5 axes from each run's scores.json (subtotal /25; “—” = unscored) — see RESULTS.md for the breakdown.
 TTFT / throughput are server-side llama.cpp timings (prefill = prompt_ms; decode = predicted_per_second).</p>
 </body></html>

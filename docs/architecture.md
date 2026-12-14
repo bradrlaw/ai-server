@@ -56,7 +56,7 @@ flowchart TD
     EDGE --> LL
 
     subgraph Serving["GPU serving tier (native)"]
-        LS["llama-swap<br/>V100 #1: 27B coding · V100 #2: 35B-A3B<br/>· both V100: big (TP=2) · idx0: small"]
+        LS["llama-swap<br/>V100 #1: 27B coding · V100 #2: Qwen4 35B-A3B chat<br/>· both V100: big (TP=2) · idx0: small"]
         AUX["Aux tier (planned, Phase 4)<br/>embeddings · STT · VLM caption · rerank"]
         CF["ComfyUI (burst)<br/>image/video on a V100 when coding idle"]
     end
@@ -81,7 +81,7 @@ Power caps (ADR-0009): V100 idx1 175W, idx2 225W (dual-fan shroud, 2026-10-19), 
 | GPU | Idx / bus | Primary role | Resident VRAM (typical) | Spare |
 |-----|-----------|--------------|-------------------------|-------|
 | V100 #1 | 1 / bus03 | Qwen3.8-27B **coding** (Q6_K + MTP, 160k ctx) | ~30.7 GB (q8_0 KV, MTP) | ~1.3 GB |
-| V100 #2 | 2 / bus04 | Qwen3.6-35B-A3B **chat** (UD-Q6_K + MTP, 96k ctx) | ~31.5 GB (q8_0 KV, MTP) | ~0.9 GB |
+| V100 #2 | 2 / bus04 | Qwen4-35B-A3B **chat** (UD-Q4_K_XL + MTP, 192k ctx; engram in host RAM) | ~30.8 GB (q8_0 KV, MTP) | ~1.2 GB |
 | both V100 | 1+2 | *Occasional* big/high-quant (TP=2 `-sm layer`) | preempts the two above | — |
 | GTX Titan X 12 GB (stopgap) | 0 / bus01 | **Gemma-4-12B `small`** (always-on, 32k ctx/slot, no MTP) | ~6.3 GB weights; peak ~10.3 GB with 2 × 32k slots full | ~2 GB |
 
@@ -117,11 +117,11 @@ Notes:
 | Client-facing model name | Backend | GPU | Notes |
 |--------------------------|---------|-----|-------|
 | `coding` (→ Qwen3.8-27B) | llama-swap → llama-server | V100 #1 | default for VS Code/CLI/opencode |
-| `chat` (→ Qwen3.6-35B-A3B) | llama-swap → llama-server | V100 #2 | fast MoE; reasoning model |
+| `chat` (→ Qwen4-35B-A3B) | llama-swap → llama-server | V100 #2 | fast MoE; reasoning model (effort low) |
+| `qwen4-high` (→ `chat` @ effort high) | LiteLLM virtual model | V100 #2 | same slot, deeper thinking |
 | `big` (→ high-quant/large) | llama-swap **TP profile** | both V100 | preempts `coding`+`chat` |
 | `small` (→ Gemma-4-12B) | llama-swap → llama-server | idx0 (Titan X stopgap) | always-on, non-reasoning chat |
-| `gemma-31b` (→ Gemma-4-31B) | llama-swap → llama-server | V100 #1 | comparison model (evicts `coding`, ttl 600s) |
-| `gemma-26b` (→ Gemma-4-26B-A4B) | llama-swap → llama-server | V100 #2 | comparison model (evicts `chat`, ttl 600s) |
+| `flash` (→ Qwen3.8-Flash-Next 125B MoE) | llama-swap → Strata | both V100 | long-running agentic coder; preempts `coding`+`chat` |
 | `embeddings` *(planned)* | TEI/Infinity | idx0 (16 GB+ card) | RAG + Immich + Open WebUI |
 | `whisper` (audio→text) *(planned)* | faster-whisper server | idx0 (16 GB+ card) | real-time STT |
 | `caption` (image→text) *(planned)* | VLM captioner | idx0 (16 GB+ card) | image metadata pipeline |

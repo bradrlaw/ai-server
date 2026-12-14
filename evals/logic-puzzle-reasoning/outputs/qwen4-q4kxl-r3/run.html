@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>qwen4 — logic-puzzle-reasoning</title>
+<style>
+:root{--bg:#09090b;--surface:#13111c;--border:rgba(255,255,255,.08);
+--accent:#7c5cfc;--teal:#00d4aa;--fg:#fafafa;--muted:#71717a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);
+font:15px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:32px;max-width:1100px;margin:auto}
+h1{font-size:24px;margin:0 0 2px}h2{font-size:15px;text-transform:uppercase;
+letter-spacing:.05em;color:var(--muted);margin:28px 0 10px}
+.sub{color:var(--muted);margin:0 0 20px}a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px 16px}
+.card .k{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+.card .v{font-size:22px;font-weight:600;margin-top:4px}
+.card .v.teal{color:var(--teal)}
+pre{background:var(--surface);border:1px solid var(--border);border-radius:10px;
+padding:14px 16px;overflow-x:auto;font-size:13px;color:#d4d4d8;white-space:pre-wrap;word-break:break-word}
+.frame{width:100%;height:70vh;border:1px solid var(--border);border-radius:10px;background:#fff}
+.pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;border:1px solid var(--border)}
+.mtp-on{color:var(--teal);border-color:rgba(0,212,170,.4)}.mtp-off{color:var(--muted)}
+</style></head>
+<body>
+<h1>qwen4</h1>
+<p class="sub">Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf &middot; logic-puzzle-reasoning
+&middot; 2026-12-13T08:46:11 UTC
+&middot; <a href="../../summary.html">← all runs</a>
+&middot; <a href="output.md">output</a>
+&middot; <a href="raw.txt">raw reply</a></p>
+<div class="grid">
+<div class="card"><div class="k">Objective</div><div class="v teal">12/12</div></div>
+<div class="card"><div class="k">Design</div><div class="v teal">unscored</div></div>
+<div class="card"><div class="k">TTFT</div><div class="v">338 ms</div></div>
+<div class="card"><div class="k">Prefill</div><div class="v">1199.2 t/s</div></div>
+<div class="card"><div class="k">Decode</div><div class="v teal">105.1 t/s</div></div>
+<div class="card"><div class="k">Wall time</div><div class="v">139.6 s</div></div>
+<div class="card"><div class="k">Completion tok</div><div class="v">14612</div></div>
+<div class="card"><div class="k">Output size</div><div class="v">7616 B</div></div>
+<div class="card"><div class="k">MTP</div><div class="v"><span class="pill mtp-on">on</span> 66% accept</div></div>
+<div class="card"><div class="k">Finish</div><div class="v">stop</div></div>
+</div>
+<h2>Design scores (manual, 0–5 each)</h2>
+<div class="grid">
+<div class="card"><div class="k">Correctness</div><div class="v">—</div></div>
+<div class="card"><div class="k">Rigor / stepwise</div><div class="v">—</div></div>
+<div class="card"><div class="k">Contradiction handling</div><div class="v">—</div></div>
+<div class="card"><div class="k">Clarity</div><div class="v">—</div></div>
+<div class="card"><div class="k">Verification</div><div class="v">—</div></div>
+</div>
+
+<h2>Output (output.md)</h2>
+<pre># Solving the Puzzle
+
+## Step 0: Establish the reading of the puzzle
+
+Before deducing anything, I have to fix an interpretation, because the answer depends on it.
+
+The scenario says five researchers each published **one** paper at **one of five** conferences. It never says outright &quot;each conference had exactly one paper.&quot; I&#x27;ll do the main analysis under the **standard/intended reading — a bijection**: each conference hosts exactly one of the five researchers (equivalently, no two researchers share a conference). I&#x27;ll come back at the end to show what happens under the loose reading, because it matters.
+
+Also note: since each conference has one fixed month, &quot;X&#x27;s month&quot; = &quot;the month of X&#x27;s conference.&quot;
+
+---
+
+## Step 1: What is known with certainty (direct facts)
+
+| Clue | Direct fact |
+|---|---|
+| 1 | Ada = NeurIPS, Ada = Computer Vision |
+| 2 | The NLP paper is in June |
+| 5 | The Robotics paper is at ICLR |
+| 7 | The Theory paper is at ACL |
+| 8 | Ben&#x27;s month = August |
+| 11 | Clara = NLP |
+| 12 | ICML = March |
+
+Constraints (negatives/orderings): Ben ∉ {ACL, EMNLP} and Ben ∉ {Theory, Robotics} (3); Clara&#x27;s month &lt; Dana&#x27;s month (4); Eli ∈ {Jan, Oct} (6); EMNLP ≠ January (9); Dana ≠ CV (10).
+
+---
+
+## Step 2: Force the conference ↔ subfield ↔ month skeleton
+
+This is the key structural move. Pair each subfield with its conference:
+
+- **Theory → ACL** (clue 7).
+- **Robotics → ICLR** (clue 5).
+- **CV → NeurIPS** (clue 1: Ada&#x27;s CV paper is at NeurIPS).
+- **NLP → ?** Clue 2 puts NLP in June. Clue 12 puts ICML in March, so NLP ≠ ICML. The conferences left are EMNLP and ICML ⇒ **NLP → EMNLP**, and **EMNLP = June**.
+- **RL** is the only subfield left, and ICML the only conference left ⇒ **RL → ICML**.
+
+So the skeleton is *completely* determined:
+
+| Conference | Month | Subfield |
+|---|---|---|
+| ACL | ? | Theory |
+| EMNLP | **June** | NLP |
+| ICML | **March** | RL |
+| NeurIPS | ? | CV |
+| ICLR | ? | Robotics |
+
+The three &quot;?&quot; months must be January, August, October in some order (ACL, NeurIPS, ICLR).
+
+**Important consequence:** whoever presents at ICLR is the Robotics person; whoever presents at ICML is the RL person.
+
+---
+
+## Step 3: Place the people we can
+
+- **Clara** = NLP (11) ⇒ by the skeleton, **Clara = EMNLP, June**.
+- **Ada** = CV ⇒ **Ada = NeurIPS**, month ∈ {Jan, Aug, Oct}.
+- **Ben&#x27;s conference:** Ben ∉ {ACL, EMNLP} (clue 3); Ben ≠ NeurIPS (Ada is there); Ben ≠ ICML (ICML is March per clue 12, and Ben is in August per clue 8). By elimination, **Ben = ICLR, August**.
+
+### ⚠️ CONTRADICTION #1 (subfield clash)
+
+Ben is at ICLR. By the skeleton, the ICLR paper is the **Robotics** paper. But clue 3 says Ben&#x27;s paper was **not** on Robotics. 
+
+So **Ben has no possible conference at all** — every one of the five is blocked:
+- ACL, EMNLP — excluded by clue 3,
+- NeurIPS — taken by Ada,
+- ICML — is March, Ben is in August,
+- ICLR — would make him the Robotics author, excluded by clue 3.
+
+The clue set is already inconsistent here. Let me keep going, because there is a **second, independent** contradiction that survives even if you repair this one.
+
+---
+
+## Step 4: The month chain (independent of the Robotics clash)
+
+Grant Ben = ICLR in August (ignore clue 3&#x27;s &quot;not Robotics&quot; for the moment):
+
+- **Clara = June** (Step 3).
+- **Clue 4:** Clara&#x27;s month &lt; Dana&#x27;s month ⇒ Dana ∈ {August, October}.
+- **Clue 8:** August belongs to Ben ⇒ **Dana = October**.
+- **Clue 6:** Eli ∈ {January, October}; October is Dana&#x27;s ⇒ **Eli = January**.
+- Months used: June (Clara), August (Ben), October (Dana), January (Eli). The only month left is **March**, so **Ada = March**.
+
+### ⚠️ CONTRADICTION #2 (month clash)
+
+Ada is at **NeurIPS** (clue 1), but March is **ICML&#x27;s** month (clue 12), and each conference has a different month. Ada cannot be in March.
+
+So even if you delete the &quot;not Robotics&quot; part of clue 3, the puzzle still has **no solution**. The month chain alone is fatal: clues 1, 2, 4, 6, 8, 11, 12 force Ada into ICML&#x27;s slot.
+
+---
+
+## Step 5: Verdict on solvability
+
+**The puzzle as stated is contradictory — it has no solution.** Two minimal inconsistent clue sets:
+
+1. **{1, 3, 5, 8, 12}** — forces Ben to ICLR, but the ICLR author must be the Robotics author, whom clue 3 forbids.
+2. **{1, 2, 4, 6, 8, 11, 12}** — forces Clara=June, Ben=August, Dana=October, Eli=January, Ada=March, but March=ICML≠NeurIPS.
+
+The root cause is that **clue 8 (Ben in August) is incompatible with clue 12 (ICML in March) once clue 3 pushes Ben out of ACL, EMNLP and NeurIPS.**
+
+### What *is* still forced (the &quot;best partial answer&quot;)
+
+| Conference | Month | Subfield | Researcher |
+|---|---|---|---|
+| ACL | Jan/Aug/Oct | Theory | — |
+| EMNLP | June | NLP | **Clara** |
+| ICML | March | RL | — |
+| NeurIPS | Jan/Aug/Oct | CV | **Ada** |
+| ICLR | (Aug, from clue 8) | Robotics | **Ben** ← impossible |
+| | October | | **Dana** ← forced by clue 4 |
+| | January | | **Eli** ← forced by clue 6 |
+
+---
+
+## Step 6: What about the loose (non-bijective) reading?
+
+If two researchers *may* share a conference, the puzzle doesn&#x27;t become solvable — it becomes **underdetermined**. For example, this assignment satisfies every clue:
+
+- Ada: NeurIPS, CV, October
+- Ben: ICLR, August, RL
+- Dana: ICLR, August, Robotics (month Aug &gt; Clara&#x27;s June ✓)
+- Clara: EMNLP, June, NLP
+- Eli: ACL, January, Theory
+
+…and swapping Ada/Eli between January and October, or moving Eli/Clara&#x27;s conferences around, gives more valid assignments. So: **no unique solution under either reading** — a contradiction under the strict one, multiple solutions under the loose one.
+
+---
+
+## Step 7: Minimal repairs (in case you want a fixable puzzle)
+
+**Repair A — change clue 12 to &quot;ICML was in January&quot; and drop &quot;Robotics&quot; from clue 3.** This yields a unique solution:
+
+| Researcher | Conference | Month | Subfield |
+|---|---|---|---|
+| Ada | NeurIPS | March | Computer Vision |
+| Ben | ICLR | August | Robotics |
+| Clara | EMNLP | June | NLP |
+| Dana | ACL | October | Theory |
+| Eli | ICML | January | Reinforcement Learning |
+
+*Verification:* (1) Ada/NeurIPS/CV ✓ (2) NLP in June = Clara ✓ (3) Ben not ACL/EMNLP, not Theory ✓ (4) June &lt; October ✓ (5) Robotics at ICLR = Ben ✓ (6) Eli in January ✓ (7) Theory at ACL = Dana ✓ (8) Ben in August ✓ (9) EMNLP is June, not January ✓ (10) Dana is Theory, not CV ✓ (11) ✓ (12) ICML in January = Eli ✓. Every step above was forced, so this is the unique solution.
+
+**Repair B — change clue 12 to &quot;ICML was in October&quot; and drop &quot;Robotics&quot; from clue 3.** Also unique:
+
+| Researcher | Conference | Month | Subfield |
+|---|---|---|---|
+| Ada | NeurIPS | March | Computer Vision |
+| Ben | ICLR | August | Robotics |
+| Clara | EMNLP | June | NLP |
+| Dana | ICML | October | Reinforcement Learning |
+| Eli | ACL | January | Theory |
+
+**A warning about the &quot;obvious&quot; fix:** simply changing clue 8 to &quot;Ben&#x27;s conference was in March&quot; makes the puzzle *consistent* but **not unique** — it leaves exactly 6 valid solutions (Dana and Eli can each take ACL or ICLR, with three different month arrangements). So that one-word edit does not rescue the puzzle.
+
+---
+
+## Final answer
+
+**The puzzle as given is unsolvable: its clues are mutually contradictory.** Clues 1, 3, 5, 8 and 12 force Ben to be the ICLR/Robotics author, contradicting clue 3; and clues 1, 2, 4, 6, 8, 11, 12 force Ada into March, which is ICML&#x27;s month, contradicting clue 1. No table of assignments satisfies all thirteen clues, so I cannot present one as &quot;the answer&quot; without first altering the puzzle.</pre>
+
+<h2>llama.cpp load command</h2>
+<pre>llama.cpp e985837fb UD-Q4_K_XL 1xV100(idx2) ctx196608 q8_0 KV, engram CPU (-ot per_layer_token_embd=CPU, lazy mmap), MTP draft n-max 2, effort=high(default)</pre>
+<h2>Sampler / request</h2>
+<pre>{
+  &quot;temperature&quot;: 0.7,
+  &quot;top_p&quot;: 0.95,
+  &quot;top_k&quot;: 20,
+  &quot;max_tokens&quot;: 32000,
+  &quot;min_p&quot;: null,
+  &quot;presence_penalty&quot;: null
+}</pre>
+<h2>meta.json</h2>
+<pre>{
+  &quot;test&quot;: &quot;logic-puzzle-reasoning&quot;,
+  &quot;model_slot&quot;: &quot;qwen4&quot;,
+  &quot;label&quot;: &quot;qwen4-q4kxl-r3&quot;,
+  &quot;model_name&quot;: &quot;Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf&quot;,
+  &quot;model_path&quot;: &quot;/srv/ai/models/qwen4-35b-a3b/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf&quot;,
+  &quot;endpoint&quot;: &quot;http://127.0.0.1:8095/v1/chat/completions&quot;,
+  &quot;proxy&quot;: null,
+  &quot;sampler&quot;: {
+    &quot;temperature&quot;: 0.7,
+    &quot;top_p&quot;: 0.95,
+    &quot;top_k&quot;: 20,
+    &quot;max_tokens&quot;: 32000,
+    &quot;min_p&quot;: null,
+    &quot;presence_penalty&quot;: null
+  },
+  &quot;load_command&quot;: &quot;llama.cpp e985837fb UD-Q4_K_XL 1xV100(idx2) ctx196608 q8_0 KV, engram CPU (-ot per_layer_token_embd=CPU, lazy mmap), MTP draft n-max 2, effort=high(default)&quot;,
+  &quot;usage&quot;: {
+    &quot;completion_tokens&quot;: 14612,
+    &quot;prompt_tokens&quot;: 405,
+    &quot;total_tokens&quot;: 15017,
+    &quot;prompt_tokens_details&quot;: {
+      &quot;cached_tokens&quot;: 0
+    }
+  },
+  &quot;finish_reason&quot;: &quot;stop&quot;,
+  &quot;performance&quot;: {
+    &quot;wall_secs&quot;: 139.6,
+    &quot;ttft_ms&quot;: 337.735,
+    &quot;prefill_tps&quot;: 1199.1650258338639,
+    &quot;decode_tps&quot;: 105.12134259243405,
+    &quot;prompt_tokens&quot;: 405,
+    &quot;predicted_tokens&quot;: 14612,
+    &quot;prefill_ms&quot;: 337.735,
+    &quot;decode_ms&quot;: 138991.756
+  },
+  &quot;mtp&quot;: {
+    &quot;draft_n&quot;: 12598,
+    &quot;draft_n_accepted&quot;: 8312,
+    &quot;accept_rate&quot;: 0.66,
+    &quot;enabled&quot;: true
+  },
+  &quot;server_timings&quot;: {
+    &quot;cache_n&quot;: 0,
+    &quot;prompt_n&quot;: 405,
+    &quot;prompt_ms&quot;: 337.735,
+    &quot;prompt_per_token_ms&quot;: 0.8339135802469136,
+    &quot;prompt_per_second&quot;: 1199.1650258338639,
+    &quot;predicted_n&quot;: 14612,
+    &quot;predicted_ms&quot;: 138991.756,
+    &quot;predicted_per_token_ms&quot;: 9.512816097460817,
+    &quot;predicted_per_second&quot;: 105.12134259243405,
+    &quot;draft_n&quot;: 12598,
+    &quot;draft_n_accepted&quot;: 8312
+  },
+  &quot;extraction&quot;: {
+    &quot;extracted&quot;: false,
+    &quot;kind&quot;: &quot;raw&quot;
+  },
+  &quot;output_file&quot;: &quot;output.md&quot;,
+  &quot;output_bytes&quot;: 7616,
+  &quot;reasoning_bytes&quot;: 42614,
+  &quot;wall_secs&quot;: 139.6,
+  &quot;created_utc&quot;: &quot;2026-12-13T08:46:11+00:00&quot;
+}</pre>
+</body></html>

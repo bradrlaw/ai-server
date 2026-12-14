@@ -11,10 +11,10 @@ and relays their output; the tools do the heavy lifting on the V100s:
   * `fast_make_plan`  - plan only with the resident `chat` model (no swap)
   * `implement_spec`  - implement directly from a given spec/plan (no planning)
   * `fast_implement_spec` - implement with the resident `coding` model (no swap)
-  * `reset_models`    - "done": warm the default V100 models back (evict big/coder-next)
+  * `reset_models`    - "done": warm the default V100 models back (evict big/flash)
 
 GPU model: the default planner is `big` (highest-precision, dual-V100) and the
-default coder is `coder-next` (dual-V100). Both live on the two V100s and swap
+default coder is `flash` (Qwen3.8-Flash-Next on Strata, dual-V100; ADR-0044). Both live on the two V100s and swap
 each other in as needed; the `small` chat model on idx0 is never evicted, so
 the conversation that invokes these tools keeps responding. Callers can override
 the planner (`small`/`chat`/`big`) or coder per call.
@@ -37,8 +37,12 @@ LITELLM_BASE = os.environ.get("LITELLM_BASE", "http://host.docker.internal:4000/
 LITELLM_KEY = os.environ.get("LITELLM_MASTER_KEY", "")
 # Reasoning planners (esp. `big`) can spend minutes thinking; allow long calls.
 HTTP_TIMEOUT = float(os.environ.get("PLAN_BUILD_TIMEOUT", "1800"))
+# Output budget for implementation calls. The coders are reasoning models (`flash`
+# defaults to effort high), and the thinking phase spends output tokens before the code:
+# a ~5k-token single-file implementation on flash used 28.9k tokens in total (2026-12-13).
+IMPL_MAX_TOKENS = int(os.environ.get("PLAN_BUILD_IMPL_MAX_TOKENS", "65536"))
 # Only models that live *exclusively* on idx0 (never evicted) may call these
-# tools, because the tools swap `big`/`coder-next` onto the V100s and would
+# tools, because the tools swap `big`/`flash` onto the V100s and would
 # otherwise evict the calling conversation model. The caller reports its GPU via
 # the `caller_gpu` arg (injected by the model's system prompt); anything matching
 # an entry here is allowed. Override with PLAN_BUILD_SAFE_GPUS (comma-separated).
@@ -51,7 +55,7 @@ SAFE_GPUS = {
     if g.strip()
 }
 # Default V100 models to restore on `reset_models` (the daily base state). Warming
-# these evicts any planner/coder (`big`/`coder-next`) left resident. Override with
+# these evicts any planner/coder (`big`/`flash`) left resident. Override with
 # PLAN_BUILD_DEFAULT_MODELS (comma-separated).
 DEFAULT_MODELS = [
     m.strip()
@@ -70,7 +74,7 @@ FAST_SAFE_GPUS = {
 # The shared streamable-http service (Copilot BYOK over HTTP) is used by many
 # sessions and the server can't know each one's model, so it declares a single
 # assumed driver GPU here (set PLAN_BUILD_CALLER_GPU=idx0 on that service: "drive
-# the idx0 `small` chat model, so big/coder-next swap onto the V100s without
+# the idx0 `small` chat model, so big/flash swap onto the V100s without
 # evicting the caller"). Empty by default => the stdio/mcpo path is unchanged and
 # the guard still requires an explicit `caller_gpu`.
 DEFAULT_CALLER_GPU = os.environ.get("PLAN_BUILD_CALLER_GPU", "").strip()
@@ -78,7 +82,7 @@ DEFAULT_CALLER_GPU = os.environ.get("PLAN_BUILD_CALLER_GPU", "").strip()
 # Human-readable "who may call this" clauses, embedded in guard refusal messages.
 _STRICT_WHO = (
     "a model that lives exclusively on idx0 (the `small` chat model) -- this tool "
-    "swaps `big`/`coder-next` onto the V100s and would otherwise evict the caller and "
+    "swaps `big`/`flash` onto the V100s and would otherwise evict the caller and "
     "break the conversation"
 )
 _FAST_WHO = (
@@ -123,14 +127,14 @@ def _gpu_guard(
 MODEL_LABELS = {
     "small": "Gemma-4-12B, idx0",
     "coding": "Qwen3.8-27B",
-    "chat": "Qwen3.6-35B-A3B MoE",
+    "chat": "Qwen4-35B-A3B MoE",
     "big": "Qwen3.8-27B UD-Q8_K_XL",
-    "coder-next": "Qwen3-Coder-Next 80B-A3B",
+    "flash": "Qwen3.8-Flash-Next 125B MoE, Strata",
 }
 
 
 def _by(model: str) -> str:
-    """Byline like ``_by `chat` (Qwen3.6-35B-A3B MoE)_`` for tool output."""
+    """Byline like ``_by `chat` (Qwen4-35B-A3B MoE)_`` for tool output."""
     label = MODEL_LABELS.get(model)
     return f"_by `{model}` ({label})_" if label else f"_by `{model}`_"
 
@@ -212,10 +216,10 @@ def make_plan(task: str, caller_gpu: str = "", planner_model: str = "big") -> st
         caller_gpu: REQUIRED. The GPU/card the calling model runs on (e.g.
             "idx0"). Injected by your system prompt. This tool only runs when the
             caller lives exclusively on idx0 (the `small` model), because it
-            swaps `big`/`coder-next` onto the V100s and would otherwise evict the
+            swaps `big`/`flash` onto the V100s and would otherwise evict the
             caller. Always pass this.
         planner_model: Model that writes the plan. 'big' (default, Qwen3.8-27B
-            UD-Q8_K_XL, highest precision, slower) or 'chat' (Qwen3.6-35B-A3B MoE,
+            UD-Q8_K_XL, highest precision, slower) or 'chat' (Qwen4-35B-A3B MoE,
             reasoning, faster) on the V100s, or 'small' (Gemma-4-12B on idx0,
             quickest, weaker plans, no GPU swap).
 
@@ -244,7 +248,7 @@ def plan_and_build(
     task: str,
     caller_gpu: str = "",
     planner_model: str = "big",
-    coder_model: str = "coder-next",
+    coder_model: str = "flash",
 ) -> str:
     """Plan a coding task with a reasoning model, then implement it with a coder.
 
@@ -256,13 +260,14 @@ def plan_and_build(
         caller_gpu: REQUIRED. The GPU/card the calling model runs on (e.g.
             "idx0"). Injected by your system prompt. This tool only runs when the
             caller lives exclusively on idx0 (the `small` model), because it
-            swaps `big`/`coder-next` onto the V100s and would otherwise evict the
+            swaps `big`/`flash` onto the V100s and would otherwise evict the
             caller. Always pass this.
         planner_model: Model that writes the plan. Default 'big' (Qwen3.8-27B
-            UD-Q8_K_XL, highest precision). Alternatives: 'chat' (Qwen3.6-35B-A3B MoE,
+            UD-Q8_K_XL, highest precision). Alternatives: 'chat' (Qwen4-35B-A3B MoE,
             faster reasoning) or 'small' (Gemma-4-12B, idx0,
             quickest, no GPU swap).
-        coder_model: Coding model that implements the plan. Default 'coder-next' (Qwen3-Coder-Next 80B-A3B).
+        coder_model: Coding model that implements the plan. Default 'flash'
+            (Qwen3.8-Flash-Next 125B MoE, reasoning, ~90 s load onto both V100s).
 
     Returns:
         Markdown containing both the plan and the implementation.
@@ -279,7 +284,9 @@ def plan_and_build(
     plan = _chat(planner_model, _plan_prompt(task), max_tokens=24000)
     if plan["finish"] == "length":
         plan["content"] += "\n\n_(plan was truncated by the token limit)_"
-    impl = _chat(coder_model, _impl_prompt(plan["content"]), max_tokens=8000)
+    impl = _chat(coder_model, _impl_prompt(plan["content"]), max_tokens=IMPL_MAX_TOKENS)
+    if impl["finish"] == "length":
+        impl["content"] += "\n\n_(implementation was truncated by the token limit)_"
     return (
         f"# Plan-and-build\n\n**Task:** {task.strip()}\n\n"
         f"## Plan\n{_by(planner_model)}\n\n{plan['content']}\n\n"
@@ -297,14 +304,14 @@ def fast_plan_and_build(
     """Quick plan + implement using the resident daily V100 models (no GPU swap).
 
     The interactive counterpart to `plan_and_build`: it plans with `chat`
-    (Qwen3.6 MoE reasoner) and implements with `coding` (Qwen3.8-27B) -- the two
+    (Qwen4 MoE reasoner) and implements with `coding` (Qwen3.8-27B) -- the two
     models normally already resident together on the V100s (idx2 + idx1). Because
     it uses them in place, there is NO model swap, so it is fast and well-suited to
     interactive programming sessions.
 
     Prefer this for everyday/interactive tasks. Use `plan_and_build` (`big` +
-    `coder-next`) instead for very complex or long-running / overnight work that
-    needs maximum planning depth and the 80B coder.
+    `flash`) instead for very complex or long-running / overnight work that
+    needs maximum planning depth and the 125B coder.
 
     Args:
         task: Natural-language description of what to build.
@@ -313,7 +320,7 @@ def fast_plan_and_build(
             your system prompt. Because this tool only uses the resident
             `chat`/`coding` models, it may be called from the idx0 `small` model OR
             those V100 daily models.
-        planner_model: Planner. Default 'chat' (Qwen3.6-35B-A3B MoE).
+        planner_model: Planner. Default 'chat' (Qwen4-35B-A3B MoE).
         coder_model: Coder. Default 'coding' (Qwen3.8-27B).
 
     Returns:
@@ -327,7 +334,9 @@ def fast_plan_and_build(
     plan = _chat(planner_model, _plan_prompt(task), max_tokens=24000)
     if plan["finish"] == "length":
         plan["content"] += "\n\n_(plan was truncated by the token limit)_"
-    impl = _chat(coder_model, _impl_prompt(plan["content"]), max_tokens=8000)
+    impl = _chat(coder_model, _impl_prompt(plan["content"]), max_tokens=IMPL_MAX_TOKENS)
+    if impl["finish"] == "length":
+        impl["content"] += "\n\n_(implementation was truncated by the token limit)_"
     return (
         f"# Fast plan-and-build\n\n**Task:** {task.strip()}\n\n"
         f"## Plan\n{_by(planner_model)}\n\n{plan['content']}\n\n"
@@ -339,7 +348,7 @@ def fast_plan_and_build(
 def fast_make_plan(task: str, caller_gpu: str = "", planner_model: str = "chat") -> str:
     """Design an implementation plan using the resident `chat` model (no GPU swap).
 
-    The interactive counterpart to `make_plan`: it plans with `chat` (Qwen3.6 MoE
+    The interactive counterpart to `make_plan`: it plans with `chat` (Qwen4 MoE
     reasoner), a daily V100 model that stays resident, so there is no model swap.
     Review/edit the returned plan, then pass it to `fast_implement_spec` (or use
     `fast_plan_and_build` to do both in one step). Use `make_plan` (`big`) instead
@@ -352,7 +361,7 @@ def fast_make_plan(task: str, caller_gpu: str = "", planner_model: str = "chat")
             your system prompt. Because this tool only uses the resident `chat`
             model, it may be called from the idx0 `small` model OR those V100 daily
             models.
-        planner_model: Planner. Default 'chat' (Qwen3.6-35B-A3B MoE).
+        planner_model: Planner. Default 'chat' (Qwen4-35B-A3B MoE).
 
     Returns:
         Markdown plan.
@@ -373,7 +382,7 @@ def fast_make_plan(task: str, caller_gpu: str = "", planner_model: str = "chat")
 
 
 @mcp.tool()
-def implement_spec(spec: str, caller_gpu: str = "", coder_model: str = "coder-next") -> str:
+def implement_spec(spec: str, caller_gpu: str = "", coder_model: str = "flash") -> str:
     """Implement code directly from a specification or plan (no planning step).
 
     Use when you already have a clear spec/plan -- e.g. one produced by
@@ -384,9 +393,10 @@ def implement_spec(spec: str, caller_gpu: str = "", coder_model: str = "coder-ne
         caller_gpu: REQUIRED. The GPU/card the calling model runs on (e.g.
             "idx0"). Injected by your system prompt. This tool only runs when the
             caller lives exclusively on idx0 (the `small` model), because it
-            swaps `coder-next` onto the V100s and would otherwise evict the
+            swaps `flash` onto the V100s and would otherwise evict the
             caller. Always pass this.
-        coder_model: Coding model that implements it. Default 'coder-next' (Qwen3-Coder-Next 80B-A3B).
+        coder_model: Coding model that implements it. Default 'flash'
+            (Qwen3.8-Flash-Next 125B MoE, reasoning, ~90 s load onto both V100s).
 
     Returns:
         Markdown with the implementation produced by the coding model.
@@ -396,7 +406,9 @@ def implement_spec(spec: str, caller_gpu: str = "", coder_model: str = "coder-ne
         return refusal
     if not spec or not spec.strip():
         return "Error: `spec` must be a non-empty specification or plan."
-    impl = _chat(coder_model, _impl_prompt(spec), max_tokens=8000)
+    impl = _chat(coder_model, _impl_prompt(spec), max_tokens=IMPL_MAX_TOKENS)
+    if impl["finish"] == "length":
+        impl["content"] += "\n\n_(implementation was truncated by the token limit)_"
     return f"# Implementation\n{_by(coder_model)}\n\n{impl['content']}\n"
 
 
@@ -408,7 +420,7 @@ def fast_implement_spec(spec: str, caller_gpu: str = "", coder_model: str = "cod
     (Qwen3.8-27B), a daily V100 model that stays resident, so there is no model
     swap. Use when you already have a clear spec/plan -- e.g. one from
     `fast_make_plan` (optionally edited), or a detailed spec you wrote yourself.
-    Use `implement_spec` (`coder-next`, 80B) instead for the largest/most complex
+    Use `implement_spec` (`flash`, 125B MoE) instead for the largest/most complex
     implementations.
 
     Args:
@@ -428,7 +440,9 @@ def fast_implement_spec(spec: str, caller_gpu: str = "", coder_model: str = "cod
         return refusal
     if not spec or not spec.strip():
         return "Error: `spec` must be a non-empty specification or plan."
-    impl = _chat(coder_model, _impl_prompt(spec), max_tokens=8000)
+    impl = _chat(coder_model, _impl_prompt(spec), max_tokens=IMPL_MAX_TOKENS)
+    if impl["finish"] == "length":
+        impl["content"] += "\n\n_(implementation was truncated by the token limit)_"
     return f"# Implementation\n{_by(coder_model)}\n\n{impl['content']}\n"
 
 
@@ -439,7 +453,7 @@ def reset_models(caller_gpu: str = "") -> str:
     Call this when the user is finished planning/building and wants to return to
     the base state -- e.g. they say "stop", "reset", "done", "free the GPUs", or
     "go back to normal". It warms the default coding models back onto the V100s,
-    which evicts any planner/coder (`big`/`coder-next`) left resident from earlier
+    which evicts any planner/coder (`big`/`flash`) left resident from earlier
     plan-build calls. The `small` chat model on idx0 is unaffected, so this
     conversation keeps responding.
 

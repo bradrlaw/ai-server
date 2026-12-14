@@ -9,6 +9,11 @@ To record design scores, edit each run's `outputs/<label>/scores.json`
 | Model | Weights | Objective | Decode t/s | TTFT | Compl. tok | Output | MTP | Finish |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | :--: | :--: |
 | `chat` | Qwen3.6-35B-A3B-UD-Q6_K.gguf | 29/29 | 126.4 | 1140 ms | 16189 | 15036 B | on 86% | stop |
+| `qwen4` | Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf | 29/29 | 113.0 | 494 ms | 15307 | 41352 B | on 75% | stop |
+| `qwen4` | Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf | 29/29 | 111.6 | 481 ms | 13804 | 34910 B | on 73% | stop |
+| `qwen4` | Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf | 29/29 | 109.0 | 480 ms | 19876 | 36859 B | on 72% | stop |
+| `qwen4` | Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf | 29/29 | 106.2 | 488 ms | 30988 | 39424 B | on 75% | stop |
+| `qwen4` | Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf | 29/29 | 104.2 | 501 ms | 46999 | 48697 B | on 74% | stop |
 | `flash` | Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf | 29/29 | 76.0 | 5223 ms | 8159 | 35477 B | on 73% | stop |
 | `big` | Qwen3.8-27B-UD-Q8_K_XL.gguf | 29/29 | 41.9 | 1435 ms | 8761 | 30241 B | on 83% | stop |
 | `big` | Qwen3.8-27B-UD-Q8_K_XL.gguf | 29/29 | 41.7 | 1420 ms | 10472 | 34531 B | on 83% | stop |
@@ -32,6 +37,9 @@ To record design scores, edit each run's `outputs/<label>/scores.json`
 | `fast-uncensored` | Gemma4-12B-QAT-Uncensored-HauhauCS-Balanced-Q4_K_M.gguf | 27/29 | 27.3 | 3211 ms | 5002 | 14104 B | on 68% | stop |
 | `gemma-31b` | gemma-4-31B-it-qat-UD-Q4_K_XL.gguf | 27/29 | 25.4 | 1424 ms | 5467 | 15580 B | on 25% | stop |
 | `fast` | gemma-4-26B-A4B-it-qat-UD-Q4_K_XL.gguf | 24/29 | 77.9 | 1989 ms | 5295 | 19071 B | on 82% | stop |
+| `qwen4` | Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf | 3/29 | 103.2 | 480 ms | 32000 | 0 B | on 69% | length |
+| `qwen4` | Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf | 2/29 | 107.2 | 478 ms | 32000 | 42316 B | on 73% | length |
+| `qwen4` | Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf | 2/29 | 105.9 | 536 ms | 32000 | 43237 B | on 72% | length |
 | `flash` | Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf | 2/29 | 37.3 | 8858 ms | 8295 | 34187 B | on 80% | stop |
 | `flash` | Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf | 2/29 | 29.2 | 67 ms | 7393 | 32894 B | off | stop |
 
@@ -40,6 +48,11 @@ To record design scores, edit each run's `outputs/<label>/scores.json`
 | Model | Architecture | Code quality | Completeness | Robustness | Output polish | Design | Notes |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
 | `chat` | · | · | · | · | · | — |  |
+| `qwen4` | · | · | · | · | · | — |  |
+| `qwen4` | · | · | · | · | · | — |  |
+| `qwen4` | · | · | · | · | · | — |  |
+| `qwen4` | · | · | · | · | · | — |  |
+| `qwen4` | · | · | · | · | · | — |  |
 | `flash` | · | · | · | · | · | — |  |
 | `big` | · | · | · | · | · | — |  |
 | `big` | · | · | · | · | · | — |  |
@@ -63,10 +76,13 @@ To record design scores, edit each run's `outputs/<label>/scores.json`
 | `fast-uncensored` | · | · | · | · | · | — |  |
 | `gemma-31b` | · | · | · | · | · | — |  |
 | `fast` | · | · | · | · | · | — |  |
+| `qwen4` | · | · | · | · | · | — |  |
+| `qwen4` | · | · | · | · | · | — |  |
+| `qwen4` | · | · | · | · | · | — |  |
 | `flash` | · | · | · | · | · | — |  |
 | `flash` | · | · | · | · | · | — |  |
 
 Axes (see this test's `README.md` for what each measures): Architecture, Code quality, Completeness, Robustness, Output polish.
 `·` = not yet scored.
 
-_Last generated 2026-10-27T07:48:16+00:00._
+_Last generated 2026-12-13T09:28:54+00:00._

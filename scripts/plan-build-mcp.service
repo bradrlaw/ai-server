@@ -23,8 +23,8 @@ Environment=PLAN_BUILD_TRANSPORT=streamable-http
 Environment=PLAN_BUILD_HOST=0.0.0.0
 Environment=PLAN_BUILD_PORT=9100
 # Service-wide caller_gpu assumption: clients drive the idx0 `small` chat model, so
-# the tools swap `big`/`coder-next` onto the V100s WITHOUT evicting the caller. If a
-# BYOK session instead drives a V100 model (coding/chat/big/coder-next), it must use
+# the tools swap `big`/`flash` onto the V100s WITHOUT evicting the caller. If a
+# BYOK session instead drives a V100 model (coding/chat/big/flash), it must use
 # only the fast_* tools (which never evict the daily V100 models). (`p100`, the old
 # value, is still accepted as an alias for idx0.)
 Environment=PLAN_BUILD_CALLER_GPU=idx0

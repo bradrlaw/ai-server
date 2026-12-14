@@ -1,0 +1,68 @@
+{
+  "test": "dungeon-adventure-engine",
+  "model_slot": "qwen4",
+  "label": "qwen4-low-r2",
+  "model_name": "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
+  "model_path": "/srv/ai/models/qwen4-35b-a3b/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
+  "endpoint": "http://127.0.0.1:8095/v1/chat/completions",
+  "proxy": null,
+  "sampler": {
+    "temperature": 0.7,
+    "top_p": 0.95,
+    "top_k": 20,
+    "max_tokens": 32000,
+    "min_p": null,
+    "presence_penalty": null
+  },
+  "extra_body": {
+    "reasoning_effort": "low"
+  },
+  "load_command": "llama.cpp e985837fb UD-Q4_K_XL 1xV100(idx2) ctx196608 q8_0 KV, engram CPU, MTP draft n-max 2",
+  "usage": {
+    "completion_tokens": 19876,
+    "prompt_tokens": 845,
+    "total_tokens": 20721,
+    "prompt_tokens_details": {
+      "cached_tokens": 0
+    }
+  },
+  "finish_reason": "stop",
+  "performance": {
+    "wall_secs": 183.0,
+    "ttft_ms": 480.41,
+    "prefill_tps": 1758.9142607356214,
+    "decode_tps": 108.99524932620781,
+    "prompt_tokens": 845,
+    "predicted_tokens": 19876,
+    "prefill_ms": 480.41,
+    "decode_ms": 182347.397
+  },
+  "mtp": {
+    "draft_n": 16334,
+    "draft_n_accepted": 11708,
+    "accept_rate": 0.717,
+    "enabled": true
+  },
+  "server_timings": {
+    "cache_n": 0,
+    "prompt_n": 845,
+    "prompt_ms": 480.41,
+    "prompt_per_token_ms": 0.5685325443786983,
+    "prompt_per_second": 1758.9142607356214,
+    "predicted_n": 19876,
+    "predicted_ms": 182347.397,
+    "predicted_per_token_ms": 9.174711798742138,
+    "predicted_per_second": 108.99524932620781,
+    "draft_n": 16334,
+    "draft_n_accepted": 11708
+  },
+  "extraction": {
+    "extracted": true,
+    "kind": "fenced"
+  },
+  "output_file": "output.py",
+  "output_bytes": 36859,
+  "reasoning_bytes": 43506,
+  "wall_secs": 183.0,
+  "created_utc": "2026-12-13T08:58:06+00:00"
+}

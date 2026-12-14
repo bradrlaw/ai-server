@@ -20,7 +20,7 @@ Environment=CUDA_VISIBLE_DEVICES=1
 # Where the free_gpu hook reaches llama-swap to free the GPU before a run.
 Environment=LLAMASWAP_URL=http://127.0.0.1:9090
 # Models the free_gpu hook KEEPS loaded during image gen (they live on idx2/idx0,
-# not on ComfyUI's idx1 card). Only the idx1 occupant (coding/big/coder-next) is
+# not on ComfyUI's idx1 card). Only the idx1 occupant (coding/big/flash) is
 # unloaded per-run; chat + small stay responsive.
 Environment=FREE_GPU_KEEP=chat,small
 # Idle watchdog: after this many seconds with no generation, free ComfyUI's VRAM

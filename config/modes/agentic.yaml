@@ -3,9 +3,9 @@
 # Pure autonomous / agentic workloads: many unattended agents and their tool
 # calls fanning out at once, favouring THROUGHPUT over a single huge context.
 #
-# Residency = matrix set `qg` (coding idx1 + gemma-26b idx2 + small idx0),
-# so this mode loads `gemma-26b` on idx2 INSTEAD of `chat` (they share idx2 and
-# evict each other). All three sit on separate cards → co-resident, no conflict.
+# Residency = matrix set `qq` (coding idx1 + chat idx2 + small idx0), the same
+# trio as daily, so switching modes never evicts `chat` and family chat keeps
+# working during agent runs. All three sit on separate cards → co-resident.
 #
 #   * `coding` (Qwen3.8-27B Q6_K, idx1)  -> P=2, MTP off. Two slots for
 #     concurrent automated coding tasks while each still gets a large window
@@ -15,9 +15,14 @@
 #     ~37 (2 busy). It loads the base NVMe file (embedded MTP head unused). This
 #     used to pin the pre-3.8 Qwen3.6-27B on the HDD cold tier — a stale model
 #     the Qwen3.8 migration missed, and a slow switch.
-#   * `gemma-26b` (Gemma-4-26B-A4B MoE, idx2) -> P=8. The throughput champ
-#     (~281 tok/s aggregate @ P=8, ~19/32GB) blitzes through many focused,
-#     small-context agent tasks (131072 / 8 = ~16k per slot).
+#   * `chat` (Qwen4-35B-A3B MoE + MTP, idx2) -> P=8 at the base 196608 ctx
+#     (24k per slot), MTP kept: on b13237 it still helps at P=8. Replaced the
+#     gemma-26b P=8 pool on 2026-12-13 (ADR-0045). Measured on 16 code-summary
+#     tasks (~5.5k-token prompts, 8 at once, each model's default reasoning):
+#     chat 16.6 tasks/min cold and 39/min with a warm prompt cache, ~280 tokens
+#     per task; gemma-26b 8.1/min because it thought ~1150 tokens per task.
+#     Peak 29.9 of 32 GB with all 8 slots holding 20k-token prompts. Tool-call
+#     suite 42/45 (gemma-26b 43/45), 1.6 s vs 3.0 s per call.
 #   * `small` (dense Gemma-4-12B, Titan X idx0) -> P=2 at ctx 65536 (32k/slot,
 #     the same per-request window as daily, which clients assume). Fit-tested
 #     with both slots full: peak 10308 of 12288 MiB (see heavy-coding.yaml). Drop
@@ -31,8 +36,8 @@ name: agentic
 label: "Agentic (autonomous multi-agent throughput)"
 description: >
   Autonomous agent workloads: coding P=2 (~100k/slot) for concurrent automated
-  coding, gemma-26b P=8 (~16k/slot, ~281 tok/s) for fast focused agent tasks,
-  and small P=2 (32k/slot) on the Titan X. Loads gemma-26b in place of chat.
+  coding, chat (Qwen4) P=8 (24k/slot) for fast focused agent tasks, and small
+  P=2 (32k/slot) on the Titan X. Same resident trio as daily.
 # No `model:` overrides: pools inherit the base (NVMe) model files, so a model
 # migration in the base can't leave a mode serving a stale file.
 overrides:
@@ -41,7 +46,7 @@ overrides:
     concurrencyLimit: 8
     ctx_size: 204800    # 204800 / 2 = ~100k/slot
     spec: none          # MTP off for the P=2 throughput pool (see above)
-  gemma-26b:
+  chat:
     parallel: 8
     concurrencyLimit: 16
   small:
@@ -49,9 +54,8 @@ overrides:
     ctx_size: 65536   # 65536 / 2 = 32k/slot (dense 12B on the Titan X; 24576 for the MoE on a 16 GB card)
     concurrencyLimit: 8
     spec: none   # no-op while the Titan X stopgap runs `small` without a draft; keeps the pool draft-free if it returns
-# Warm all three so the whole agent worker set is ready immediately. gemma-26b
-# is warmed here (not chat) — requesting it evicts chat from idx2.
+# Warm all three so the whole agent worker set is ready immediately.
 preload:
   - coding
-  - gemma-26b
+  - chat
   - small

@@ -46,7 +46,7 @@ sessions) don't re-litigate settled choices or lose the reasoning behind them.
 | [0027](0027-status-dashboard-login-csrf.md) | Sign-in + CSRF protection for the status dashboard (:9095) | Accepted |
 | [0028](0028-host-firewall-ufw.md) | Host firewall (ufw) with a container→host allowlist | Accepted |
 | [0029](0029-qwen3.8-27b-migration.md) | Migrate `coding` + `big` to Qwen3.8-27B (`reasoning_effort=medium`) | Accepted |
-| [0030](0030-llama-cpp-b11819-update.md) | Update llama.cpp from b9850 to b11819 (+17% `coding` decode, no flag changes) | Accepted |
+| [0030](0030-llama-cpp-b11819-update.md) | Update llama.cpp from b9850 to b11819 (+17% `coding` decode, no flag changes) | Superseded by 0043 |
 | [0031](0031-vision-projectors-on-chat-slots.md) | Vision (mmproj) on `coding`, `big`, `chat` (CPU) and `small` | Accepted |
 | [0032](0032-qwen3.8-flash-next-strata-evaluation.md) | Qwen3.8-Flash-Next on the Strata engine: evaluation result (Q4_K_XL candidate, not yet in production) | Accepted |
 | [0033](0033-flash-next-strata-in-llama-swap.md) | Flash-Next (Strata) as a swappable `flash` model in llama-swap + LiteLLM | Accepted |
@@ -58,6 +58,10 @@ sessions) don't re-litigate settled choices or lose the reasoning behind them.
 | [0039](0039-github-actions-self-hosted-runner.md) | Ephemeral containerised GitHub Actions runner for bradrlaw/binit (E2E + a11y only) | Accepted |
 | [0040](0040-manual-os-updates-nvidia-hold.md) | Manual OS updates only, NVIDIA driver held, checked kernel upgrades | Accepted |
 | [0041](0041-comfyui-0.48-upgrade.md) | Main ComfyUI tree (open + secure) v0.30.1 → v0.48.2, new venv, fp16 H3 node ported + tracked | Accepted |
+| [0042](0042-qwen4-35b-a3b-evaluation.md) | Qwen4-35B-A3B evaluation; promoted to `chat` 2026-12-13 (Qwen3.6-35B-A3B retired) | Accepted |
+| [0043](0043-llama-cpp-b13237-update.md) | Update llama.cpp from b11819 to b13237 (Qwen4 support, GDN prefill 3-4x, no flag changes) | Accepted |
+| [0044](0044-retire-coder-next-flash-agentic-coder.md) | Retire `coder-next`; `flash` is the long-running agentic coder and plan-build's default implementer | Accepted |
+| [0045](0045-retire-gemma-comparison-slots-agentic-on-chat.md) | Retire the Gemma comparison slots (`gemma-31b`, `gemma-26b`); `agentic` mode pools on Qwen4 `chat` P=8 | Accepted |
 
 ## Template
 Copy [`template.md`](template.md) for new records.

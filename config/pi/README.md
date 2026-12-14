@@ -63,11 +63,11 @@ In interactive mode, `/model` lists the `aiserver` models below.
 | pi model     | Backing model              | GPU          | Notes                                  |
 |--------------|----------------------------|--------------|----------------------------------------|
 | `coding`     | Qwen3.8-27B dense          | V100 idx1    | best quality, slowest, reasoning       |
-| `chat`       | Qwen3.6-35B-A3B MoE        | V100 idx2    | near-coding quality, much faster, reasoning |
-| `coder-next` | Qwen3-Coder-Next 80B-A3B   | both V100s   | non-thinking, preempts coding+chat     |
+| `chat`       | Qwen4-35B-A3B MoE          | V100 idx2    | near-coding quality, much faster, reasoning |
+| `flash`      | Qwen3.8-Flash-Next 125B MoE | both V100s  | long agentic coding, reasoning; preempts coding+chat (~90 s load) |
 | `small`      | Gemma-4-12B                | Titan X idx0 | always warm, non-reasoning             |
 
-Add more from the roster (`big`, `gemma-31b`, `chat-uncensored-q6`, …) by copying
+Add more from the roster (`big`, `flash`, `chat-uncensored-q6`, …) by copying
 a model block and changing `id` (must match a LiteLLM model id exactly — ids are
 **lowercase and case-sensitive**).
 
@@ -85,11 +85,13 @@ Without these, reasoning-capable models (`coding`, `chat`) error out. The system
 prompt is sent as a `system` message instead.
 
 Reasoning models run a thinking phase, so give them generous `maxTokens`
-(already set to 32768 here). `coder-next` is non-thinking (direct code).
+(already set to 32768 here).
 
 `contextWindow` must not exceed what the server actually holds per request — the
 model's `--ctx-size` in `config/llama-swap.base.yaml` (daily mode): `coding`
-163840, `chat` 98304, `small` 32768, `coder-next` 131072 (one of its two slots).
+163840, `chat` 196608, `small` 32768. `flash` holds 524288 on the Strata engine, but
+its template here uses 262144 because prefill runs at about 900 tok/s at depth (a full
+512K prompt takes about 10 min before the first token).
 A larger value makes pi send prompts that llama.cpp rejects ("exceeds the
 available context size") instead of compacting first. The `heavy-coding` /
 `agentic` serving modes split some models into smaller parallel slots (e.g.

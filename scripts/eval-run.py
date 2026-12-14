@@ -26,7 +26,7 @@ used for the answer, but the full reply is preserved in raw.txt.
 
 Examples:
   scripts/eval-run.py --test localmind-landing-page --model coding
-  scripts/eval-run.py --test localmind-landing-page --model gemma-31b --temp 0.7
+  scripts/eval-run.py --test localmind-landing-page --model chat --temp 0.7
   scripts/eval-run.py --test localmind-landing-page --model thinkingcap \
       --endpoint http://127.0.0.1:8902/v1/chat/completions --label thinkingcap-27b
 
@@ -155,7 +155,13 @@ def main():
     ap.add_argument("--no-extract", action="store_true",
                     help="save the full reply verbatim as the output (skip code-block "
                          "extraction) — use for prose/reasoning tests")
+    ap.add_argument("--extra-body", default=None, metavar="JSON",
+                    help='extra request fields merged into the payload, e.g. '
+                         '\'{"reasoning_effort": "low"}\' (recorded in meta.json)')
     args = ap.parse_args()
+    extra_body = json.loads(args.extra_body) if args.extra_body else None
+    if extra_body is not None and not isinstance(extra_body, dict):
+        sys.exit("--extra-body must be a JSON object")
 
     test_dir = os.path.join(REPO, "evals", args.test)
     prompt_path = os.path.join(test_dir, "prompt.txt")
@@ -181,6 +187,8 @@ def main():
         payload["min_p"] = args.min_p
     if args.presence_penalty is not None:
         payload["presence_penalty"] = args.presence_penalty
+    if extra_body:
+        payload.update(extra_body)
 
     print(f"→ {args.model} @ {args.endpoint} (temp={args.temp}, max_tokens={args.max_tokens})",
           flush=True)
@@ -224,6 +232,7 @@ def main():
         "sampler": {"temperature": args.temp, "top_p": args.top_p,
                     "top_k": args.top_k, "max_tokens": args.max_tokens,
                     "min_p": args.min_p, "presence_penalty": args.presence_penalty},
+        "extra_body": extra_body,
         "load_command": load_cmd,
         "usage": usage, "finish_reason": finish,
         "performance": perf, "mtp": mtp,

@@ -1,7 +1,7 @@
 # Mode overlay: daily (default)
 # ---------------------------------------------------------------------------
-# The normal, general-purpose state. Every model keeps its base --parallel (1,
-# or 2 for coder-next) so single-request context is maximal and VRAM headroom
+# The normal, general-purpose state. Every model keeps its base --parallel (1)
+# so single-request context is maximal and VRAM headroom
 # stays comfortable. This is the base config as-is: no argument overrides, the
 # base preload (small on idx0, the Titan X stopgap) is kept.
 #
@@ -11,7 +11,7 @@
 name: daily
 label: "Daily (normal use)"
 description: >
-  Balanced everyday state. All models single-slot (coder-next 2) for maximum
+  Balanced everyday state. All models single-slot for maximum
   per-request context and VRAM headroom. Interactive chat + coding + occasional
   heavy models on demand.
 # No per-model overrides — render the base verbatim.

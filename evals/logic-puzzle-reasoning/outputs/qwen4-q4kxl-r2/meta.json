@@ -1,0 +1,65 @@
+{
+  "test": "logic-puzzle-reasoning",
+  "model_slot": "qwen4",
+  "label": "qwen4-q4kxl-r2",
+  "model_name": "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
+  "model_path": "/srv/ai/models/qwen4-35b-a3b/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
+  "endpoint": "http://127.0.0.1:8095/v1/chat/completions",
+  "proxy": null,
+  "sampler": {
+    "temperature": 0.7,
+    "top_p": 0.95,
+    "top_k": 20,
+    "max_tokens": 32000,
+    "min_p": null,
+    "presence_penalty": null
+  },
+  "load_command": "llama.cpp e985837fb UD-Q4_K_XL 1xV100(idx2) ctx196608 q8_0 KV, engram CPU (-ot per_layer_token_embd=CPU, lazy mmap), MTP draft n-max 2, effort=high(default)",
+  "usage": {
+    "completion_tokens": 12514,
+    "prompt_tokens": 405,
+    "total_tokens": 12919,
+    "prompt_tokens_details": {
+      "cached_tokens": 0
+    }
+  },
+  "finish_reason": "stop",
+  "performance": {
+    "wall_secs": 117.7,
+    "ttft_ms": 341.089,
+    "prefill_tps": 1187.3733834864215,
+    "decode_tps": 106.89043799298761,
+    "prompt_tokens": 405,
+    "predicted_tokens": 12514,
+    "prefill_ms": 341.089,
+    "decode_ms": 117063.792
+  },
+  "mtp": {
+    "draft_n": 10672,
+    "draft_n_accepted": 7177,
+    "accept_rate": 0.673,
+    "enabled": true
+  },
+  "server_timings": {
+    "cache_n": 0,
+    "prompt_n": 405,
+    "prompt_ms": 341.089,
+    "prompt_per_token_ms": 0.8421950617283951,
+    "prompt_per_second": 1187.3733834864215,
+    "predicted_n": 12514,
+    "predicted_ms": 117063.792,
+    "predicted_per_token_ms": 9.355373771277872,
+    "predicted_per_second": 106.89043799298761,
+    "draft_n": 10672,
+    "draft_n_accepted": 7177
+  },
+  "extraction": {
+    "extracted": false,
+    "kind": "raw"
+  },
+  "output_file": "output.md",
+  "output_bytes": 9469,
+  "reasoning_bytes": 33315,
+  "wall_secs": 117.7,
+  "created_utc": "2026-12-13T08:33:20+00:00"
+}

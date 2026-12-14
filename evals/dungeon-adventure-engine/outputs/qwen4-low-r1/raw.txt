@@ -1,0 +1,1713 @@
+===== reasoning_content =====
+The user wants a single Python file, well-structured, type hints, docstrings. Let me write it carefully.
+
+Note: output only Python code inside code fence.
+
+Let me design.
+
+Classes:
+- Item: id, name, description, on_use: Optional[Callable[["GameEngine", "GameState"], None]]
+- Room: id, name, description (str or callable), exits dict direction->RoomExit, items list, locked doors.
+- LockedDoor / Exit: direction, target, locked flag, required_item, locked_message.
+- GameState: current_room, inventory (list item ids), visited set, flags dict, history list.
+- GameEngine: rooms dict, items dict, state, build dungeon, command dispatch.
+
+Commands: look, look at <item>, go/move/<direction>, take, drop, inventory/i, use, help, history, quit.
+
+Partial matches: "inv" -> inventory, "n" -> north etc. Synonyms: examine = look at, grab = take, etc.
+
+Let me implement a prefix matching for commands: if input starts with a known command prefix uniquely, map it.
+
+Design: COMMAND_ALIASES dict mapping alias -> canonical. Then partial matching for remaining.
+
+Directions: north n, south s, east e, west w. Careful: "e" could be ambiguous with... just directions.
+
+Let me implement `resolve_command(token)`: check exact alias, check startswith among canonical commands.
+
+Implementation plan for parsing:
+
+```python
+def parse(self, raw: str) -> ParsedCommand
+```
+returns (verb, arg) where verb canonical.
+
+Steps:
+1. normalize: lowercase, strip, collapse whitespace, strip trailing punctuation.
+2. split into verb and rest.
+3. if verb in DIRECTOR synonyms -> verb "go", arg direction.
+4. check aliases exact.
+5. prefix match: for each canonical command, if verb.startswith(cmd) and unique -> use.
+6. unknown.
+
+Careful ordering: check direction aliases first ("n", "e", "s", "w", "north"...). But "s" also prefix of... "south". "w" prefix of "west". Fine. But "n" prefix could match nothing else. Also "e" prefix of "east" and "examine"? "ex" -> examine. "e" alone is direction. Exact match first handles it.
+
+Also handle "look" with arg: "look at book", "examine book", "x book".
+
+Item resolution: match by id, name, or partial name/substring. E.g., "take key" -> rusted key. Implement `find_item(word, candidates)`: exact id, exact name, name startswith word, name contains word, unique.
+
+Now room description changes: torch taken -> armory description mentions flickering light. Library description changes when lever pulled. Implement description as Optional[Callable[[GameState], str]] or plain string; plus dynamic function.
+
+Let me make Room.description: Union[str, Callable[[GameState], str]].
+
+Locked doors: Exit dataclass with target, locked (bool or callable), required_item, locked_message. Unlock via flags. Let me make locked: Optional[str] = required item id, and locked_message. And a check function: is_locked(state) -> bool. Use callable predicate optional.
+
+Simplify: 
+```python
+@dataclass
+class Exit:
+    direction: str
+    target: str
+    locked_item: Optional[str] = None  # item id required to unlock
+    locked_message: str = "It's locked."
+    unlock_flag: Optional[str] = None  # flag that permanently unlocks
+    unlocked: bool = False  # toggled at runtime? better via engine flags
+```
+Keep state in GameState.flags to avoid mutable state on world? Requirement says no global mutable state; world objects are instance state of engine, that's fine. But cleaner: locked check uses engine.state.flags. Let me have Exit.locked_item and Exit.unlock_flag; engine computes locked = flag set OR ... Actually for armory north door: requires rusted key auto-used when trying to go north while holding it. So: if locked_item and state has item in inventory -> unlock (set flag, print message). If locked_item and not in inventory -> print locked_message explaining need.
+
+For library west: locked_item="lever"? Actually lever is an item to use, not to hold. Better: locked_item=None, unlock_flag="library_lever_pulled", locked_message="The bookshelf blocks the way. Perhaps something here can move it." Hmm but requirement says "optional locked doors with required keys/items". Support both: `required_item` (item id) and `required_flag`.
+
+Let me define:
+
+```python
+@dataclass
+class Exit:
+    direction: str
+    target: str
+    required_item: Optional[str] = None
+    required_flag: Optional[str] = None
+    locked_message: str = "..."
+    def is_locked(self, state) -> bool:
+        if self.required_flag and state.get_flag(self.required_flag): return False
+        if self.required_item and self.required_item in state.inventory: return False  # auto-use
+        return bool(self.required_item or self.required_flag)
+```
+Hmm: if required_item set and item in inventory → unlocked (auto-use). Good, that handles key. And printing "The rusted key turns..." message — engine can detect that it auto-used. Let's have engine handle: when locked and required_item in inventory → consume lock: print "You use the rusted key..." set flag, proceed.
+
+Simplify Exit.is_locked(state) returns bool based on flags only:
+```python
+def is_locked(self, state):
+    if self.required_flag:
+        return not state.get_flag(self.required_flag)
+    return False
+```
+And engine's travel logic: if exit.required_item and item in inventory → unlock automatically (set flag required_flag or a generated flag) then proceed. If locked and required_item not in inventory → locked message.
+
+Let me just write:
+
+```python
+def try_move(self, direction):
+    room = current
+    exit = room.exits.get(direction)
+    if exit is None: "You can't go that way."
+    # auto key usage
+    if exit.required_item and not exit.is_open(state):
+        if exit.required_item in state.inventory:
+            state.set_flag(exit.unlock_flag, True); print unlock message
+        else:
+            print exit.locked_message; return
+    if exit.is_open(state): move else locked_message
+```
+
+Where is_open checks required_flag.
+
+For library west exit: required_item=None, required_flag="lever_pulled", locked_message about bookshelf.
+
+Good.
+
+Items with on_use callbacks: signature (engine, state) -> None. Callbacks defined in dungeon builder as methods? Use bound methods of a DungeonBuilder class, or lambdas. I'll make a `Dungeon` class that builds world, with methods as callbacks. Keep it clean.
+
+Actually let me structure:
+
+- `Item` dataclass with id, name, description (str or callable), on_use optional.
+- `Room` dataclass.
+- `Exit` dataclass.
+- `Dungeon` class: builds rooms/items, `build() -> Tuple[Dict[str,Room], Dict[str,Item], str]` returning start room id. Callbacks defined as private methods `_use_lever(engine, state)` etc.
+- `GameState` class.
+- `GameEngine` class.
+- `main()`.
+
+Type hints and docstrings everywhere.
+
+History: list of strings, `history` command prints last 10.
+
+Banner: ASCII art.
+
+Separator line after each command output: print("─" * 60)? Use ASCII to be safe: "-" * 60. Requirement says "styled ASCII banner". Use plain ASCII.
+
+Let me write the code.
+
+Item description callable for dynamic? Golden coin witty static. Armory description dynamic based on torch. Library description dynamic based on lever flag.
+
+Room.description: Union[str, Callable[["GameState"], str]].
+
+Room.visible_items(engine, state): list of item ids in room.
+
+Also "look" prints exits.
+
+Victory: when won flag set, print victory message. Also maybe game continues; add "You may keep exploring or type quit."
+
+Let me write `use` handling: item must be in inventory (or in room? spec says use <item> activate on_use; scroll must be in inventory presumably — but "use scroll" after taking. Let's allow using items in inventory or current room, prefer inventory). I'll search inventory first, then room.
+
+Torch: "when taken, the Armory description changes" → on_take callback. Add optional on_take to Item. Engine calls it after adding to inventory. Good.
+
+Lever: "when used in the Library, unlocks the west passage permanently" — on_use sets flag. Also maybe on_take? No, use.
+
+Rusted key: auto-used. Also on_use could print "the key is already used/it fits the armory door". Let's give on_use that hints.
+
+Golden coin: no on_use → "The coin does nothing but gleam." Actually spec says purely cosmetic; give it a witty on_use? "purely cosmetic" — I'll add on_use that prints a witty remark. Hmm, "purely cosmetic, but its description is witty". I'll give on_use=None and default message "You turn the coin over in your fingers. It serves no purpose here." Fine.
+
+Ancient scroll: on_use sets won flag, prints ending.
+
+Now parsing details:
+
+```python
+COMMAND_ALIASES = {
+  "look": "look", "l": "look",
+  "inventory": "inventory", "inv": "inventory", "i": "inventory",
+  "help": "help", "?": "help",
+  "history": "history", "hist": "history",
+  "quit": "quit", "q": "quit", "exit": "quit",
+  "go": "go", "move": "go", "walk": "go", "travel": "go",
+  "take": "take", "grab": "take", "get": "take", "pick": "take",
+  "drop": "drop",
+  "use": "use", "read": "use", "pull": "use", "open": "use", "activate": "use",
+  "examine": "look_at", "x": "look_at", "inspect": "look_at", "search": "look_at",
+}
+```
+Careful "i" alias conflicts? exact match fine.
+
+Prefix matching: canonical commands set = {look, look_at, go, take, drop, inventory, use, help, history, quit}. For unknown verb, find canonical commands where verb.startswith(cmd) and len(verb) > len(cmd). If exactly one → use. E.g. "inv" → inventory. "ex" → hmm "ex" startswith "examine"? No, we check against canonical names: "ex".startswith("look")? no. Let's include aliases in prefix matching too: check all aliases. "ex" → aliases starting with "ex": "examine" only → look_at. Good. "mo" → "move" → go. "gr" → "grab" → take. "t" → "take" only? aliases starting with "t": "take". Good. "d" → "drop". "u" → "use". "h" → "help","history" → ambiguous → unknown. Fine, graceful.
+
+Direction resolution:
+```python
+DIRECTIONS = {"north":"north","n":"north","south":"south","s":"south","east":"east","e":"east","west":"west","w":"west"}
+```
+Also "up"/"down"? skip.
+
+Bare direction command: if verb token is a direction alias → go.
+
+Item matching:
+```python
+def _resolve_item(self, term, candidates: List[str]) -> Optional[str]
+```
+term may be multi-word ("rusted key"). Steps: exact id; exact name lowercase; name startswith term; term in name; unique match. Also handle "coin" → golden coin.
+
+For "look at" with no arg → look.
+
+Now `look at` also should consider items in room and inventory; if item unknown anywhere → "You see no such thing."
+
+Let me now write the code fully.
+
+```python
+"""A small text adventure engine..."""
+from __future__ import annotations
+
+import sys
+from dataclasses import dataclass, field
+from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple, Union
+```
+
+GameState:
+
+```python
+class GameState:
+    def __init__(self, start_room: str) -> None:
+        self.current_room: str = start_room
+        self.inventory: List[str] = []
+        self.visited: Set[str] = {start_room}
+        self.flags: Dict[str, bool] = {}
+        self.history: List[str] = []
+
+    def get_flag(self, name, default=False) -> bool
+    def set_flag(self, name, value=True) -> None
+    def has_item(self, item_id) -> bool
+    def add_item / remove_item
+    def record(self, message) -> None  # appends to history
+    def describe_history(self, count=10) -> List[str]
+```
+
+Room:
+
+```python
+@dataclass
+class Room:
+    room_id: str
+    name: str
+    description: Union[str, Callable[["GameState"], str]]
+    exits: Dict[str, Exit] = field(default_factory=dict)
+    items: List[str] = field(default_factory=list)
+
+    def render_description(self, state) -> str
+    def exit_list(self) -> str
+```
+
+Exit dataclass as described.
+
+Item:
+```python
+@dataclass
+class Item:
+    item_id: str
+    name: str
+    description: Union[str, Callable[[GameState], str]]
+    on_use: Optional[Callable[["GameEngine", "GameState"], None]] = None
+    on_take: Optional[...] = None
+    portable: bool = True
+    def render_description(state)
+```
+
+Dungeon builder class with methods; callbacks bound.
+
+GameEngine:
+- __init__(rooms, items, start_room, state)
+- output helper `_emit(text)` prints and records history.
+- run loop: read input, dispatch.
+- dispatch(verb, arg).
+
+Let me write command handlers: cmd_look, cmd_look_at, cmd_go, cmd_take, cmd_drop, cmd_inventory, cmd_use, cmd_help, cmd_history, cmd_quit.
+
+cmd_quit raises SystemExit or returns False to stop loop.
+
+Main loop:
+```python
+def run(self) -> None:
+    self._emit(banner?) no, banner printed in main.
+    self._emit(self._describe_room())  # initial look
+    while True:
+        try:
+            raw = input("> ")
+        except (EOFError, KeyboardInterrupt):
+            print(); self._emit(goodbye); return
+        ...
+```
+Also handle quit inside dispatch returning bool.
+
+Separator: after each command result, print separator line. I'll print separator before result? "After each command, print a separator line and the result." So print separator then result. I'll do: `print(SEPARATOR)` then output. Let's define `self._print_result(lines)` that prints separator then lines.
+
+Let me write the banner:
+
+```
+╔══════════════════════════════════════════════╗
+```
+ASCII only — use +, -, |. 
+
+```
++----------------------------------------------+
+|   T H E   S M A L L   D U N G E O N          |
++----------------------------------------------+
+```
+
+I'll craft something simple.
+
+Now writing dungeon content.
+
+Rooms:
+1. entrance: "Entrance Hall". desc: "Crumbling stone walls..." items: ["rusted_key"]. exits: north→library, east→armory, south→garden.
+2. library: north of entrance. desc dynamic: if lever pulled → "The great bookshelf has been dragged aside, revealing a narrow passage west." else "Rows of rotting shelves... A dusty bookshelf dominates the west wall, wedged firmly in place." items: ["lever"]. exits: south→entrance, west→secret (locked until flag).
+3. armory: east of entrance. desc dynamic: if torch taken → "...a flickering light..." items ["torch"]. exits: west→entrance, north→treasure (locked, required_item rusted_key, unlock_flag "armory_open").
+4. treasure: north of armory. items ["golden_coin"]. desc mentions riddle inscription. exits south→armory.
+5. secret: west of library. items ["ancient_scroll"]. exits east→library.
+6. garden: south of entrance. desc "You've found peace." exits north→entrance.
+
+Riddle inscription on treasure room: mention "Riddle: I have cities but no houses..." maybe include in description. Could add a `look at inscription`? Not required. Keep in description text.
+
+Now the secret ending text on use scroll.
+
+Victory message when won flag set: print victory banner.
+
+Let me write code now in full.
+
+Also `help` prints all commands including directions.
+
+Edge: "take lever" then "use lever" in library sets flag. If used elsewhere: "The lever does nothing here." Actually lever is taken to inventory from library; using it elsewhere — require being in library? Spec: "when used in the Library, unlocks the west passage permanently". So check current room == library else message.
+
+Torch on_take: set flag "torch_taken"? Description callable checks "torch" in state.inventory. Good.
+
+Key auto-use message: "The rusted key grinds in the lock and turns — the door to the north is open."
+
+Also if player uses key manually: on_use for rusted_key: if in armory and north exit locked → unlock; else hint.
+
+Let me code Exit:
+
+```python
+@dataclass
+class Exit:
+    direction: str
+    target: str
+    required_item: Optional[str] = None
+    required_flag: Optional[str] = None
+    locked_message: str = "The way is blocked."
+    unlock_message: str = ""
+
+    def is_locked(self, state) -> bool:
+        if self.required_flag is None:
+            return False
+        return not state.get_flag(self.required_flag)
+
+    def can_unlock_with(self, item_id) -> bool:
+        return self.required_item is not None and self.required_item == item_id
+
+    def describe(self, state) -> str:
+        # for look: show exits, mark locked ones
+```
+
+For look, list exits: "Exits: north, east, south." Locked ones: don't reveal? Show "west (blocked)"? I'll show only unlocked exits to keep mystery, but show blocked ones as "west (blocked)". Hmm, showing "west (blocked)" reveals the secret. I'll show only exits that are passable, plus locked ones marked. Let's show all with markers — simpler and informative. Actually for library, west locked → "west (blocked)". That's fine and hints.
+
+Hmm, but the bookshelf description doesn't mention a passage until lever pulled. Showing "west (blocked)" is a hint. Acceptable. I'll only list exits present in exits dict and mark locked with "(locked)". Good.
+
+Engine travel:
+
+```python
+def _cmd_go(self, arg):
+    direction = resolve_direction(arg)
+    if direction is None: error
+    room = self._current_room()
+    ex = room.exits.get(direction)
+    if ex is None: "You can't go that way."
+    if ex.is_locked(state):
+        if ex.required_item and state.has_item(ex.required_item):
+            state.set_flag(ex.required_flag or f"{room.room_id}_{direction}_open", True)
+            self._emit(ex.unlock_message or "Unlocked.")
+        else:
+            self._emit(ex.locked_message); return
+    move...
+```
+
+Careful: ex.required_flag must be set for armory north: "armory_north_open".
+
+Room change: state.current_room = ex.target; add to visited; emit room description + items.
+
+Take: item must be in room items; remove from room, add to inventory, call on_take, emit.
+Drop: item in inventory; remove, add to room, on_drop optional? not needed.
+
+Now writing final code. Also `look at <item>` for room features? Not needed.
+
+Also need `find_item` handling for "look at" where item could be in room or inventory.
+
+Let me write `_resolve_item(term, pool)` where pool is list of ids.
+
+Implement:
+
+```python
+def _resolve_item(self, term: str, pool: Sequence[str]) -> Optional[str]:
+    if not term: return None
+    term = term.strip().lower()
+    terms = term.split()
+    # strip leading articles
+    for stop in ("the","a","an","at","up","my"):
+        while terms and terms[0] == stop: terms.pop(0)
+    ...
+```
+"look at key" → arg "at key" after verb split? I'll strip "at" in parsing: if arg starts with "at ", remove.
+
+Matching function:
+```python
+def _matches(item_id, term) -> int:  # score
+    item = self._items[item_id]
+    name = item.name.lower()
+    if item_id == term: return 3
+    if name == term: return 3
+    if name.startswith(term): return 2
+    if term in name: return 1
+    # word overlap
+    if all(w in name for w in terms): return 1
+    return 0
+```
+Pick best score; if tie among multiple → ambiguous message.
+
+Good. Let's write it.
+
+Also `history` prints last 10 recorded events. Record what? Each emitted result? That would include everything. Let's record only meaningful events (movement, take, drop, use, errors?) — I'll record via self._emit which records all output lines joined? Simpler: `_emit` records the text into history. Then history command prints last 10 entries. But history entries would include the room description. That's fine — "list of all events/messages".
+
+But careful: history command output itself gets recorded — fine.
+
+I'll have `_emit(message)` print and append to state.history. Multi-line messages appended as one entry.
+
+Let me finalize the code text.
+
+Also add `--` no CLI args needed.
+
+Write:
+
+```python
+SEPARATOR = "-" * 62
+```
+
+Banner function `banner() -> str` module-level pure function (no mutable state).
+
+Now code:
+
+```python
+def _format_item_list(ids): ...
+```
+
+Let me write the whole file.
+
+Also handle empty input: "Enter a command, or 'help' for a list."
+
+Handle "quit" gracefully: print goodbye.
+
+I'll write `GameEngine.run()` returning None, main() calls it.
+
+Code for cmd_help:
+
+```
+Available commands:
+  look / l ................ describe the current room
+  look at <item> / x <item> ... examine an item
+  go <direction> (n/s/e/w)  ... travel
+  take <item> / grab <item>
+  drop <item>
+  inventory / i
+  use <item> / read <item>
+  history
+  help
+  quit
+```
+
+Now the secret ending text.
+
+Write final.
+
+One more: "If the player solves the secret ending, print a victory message." — in `_cmd_use` when scroll used, after on_use prints ending, check won flag → print victory banner.
+
+Let me produce the code.
+
+For type hints on dataclass fields with Callable referencing GameEngine defined later — use string annotations with `from __future__ import annotations`. Good.
+
+Writing now.
+
+```python
+class Dungeon:
+    """Builds the 'Small Dungeon' world."""
+
+    def __init__(self) -> None:
+        self.rooms: Dict[str, Room] = {}
+        self.items: Dict[str, Item] = {}
+        self.start_room: str = "entrance"
+
+    def build(self) -> None:
+        self._build_items()
+        self._build_rooms()
+
+    def _add_item(self, item: Item) -> None: self.items[item.item_id] = item
+    def _add_room(self, room: Room) -> None: self.rooms[room.room_id] = room
+```
+
+Item callbacks receive engine and state.
+
+_on_use_key(engine, state), _on_use_lever, _on_use_scroll, _on_take_torch.
+
+Alright. Also Room description callables: `_library_description(state)`, `_armory_description(state)` as static methods.
+
+Final code writing.
+
+For the treasure inscription riddle: "An inscription is scratched into the wall: 'WHAT HAS ROOTS BUT NO TREE?'" Could add a fun response if player uses... skip. But maybe make "look at inscription" work? Not needed; but I could add a room item? No, keep.
+
+Let me write everything out.
+
+Also `visited` rooms: could show in help or a "rooms visited" count. Add to inventory command? I'll include visited count in history? Let's add: `look` shows visited? Keep GameState.visited used for: when entering a new room, note "(first time here)"? I'll use it to mark new rooms in the room-change message and in `inventory` output maybe. I'll add to the room-change: if new room, prefix "New area discovered!". Fine.
+
+Write code.
+
+Careful with input prompt: `input("> ")`.
+
+Also handle command "go" with no arg → "Go where?".
+
+Now final answer.
+
+===== content =====
+```python
+#!/usr/bin/env python3
+"""A small, self-contained text adventure engine.
+
+This module implements a miniature "choose your own path" engine built only
+with the Python standard library.  It is deliberately split into small,
+independent pieces:
+
+    * :class:`Item`        -- a thing the player can carry, look at or use.
+    * :class:`Exit`        -- a directed connection between two rooms,
+                              optionally locked behind an item or a flag.
+    * :class:`Room`        -- a location with a description and some exits.
+    * :class:`GameState`   -- all mutable player progress lives here.
+    * :class:`GameEngine`  -- input parsing, command dispatch and output.
+    * :class:`Dungeon`     -- the concrete world ("A Small Dungeon").
+
+There is no global mutable state: every piece of progress is owned by a
+``GameState`` instance which is passed around explicitly.
+
+Run the game with::
+
+    python adventure.py
+"""
+
+from __future__ import annotations
+
+import sys
+from dataclasses import dataclass, field
+from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple, Union
+
+# --------------------------------------------------------------------------- #
+# Constants
+# --------------------------------------------------------------------------- #
+
+#: Width of the horizontal rules printed around every command result.
+SEPARATOR_WIDTH: int = 62
+
+#: The rule printed between command results.
+SEPARATOR: str = "-" * SEPARATOR_WIDTH
+
+#: Number of history entries shown by the ``history`` command.
+HISTORY_LIMIT: int = 10
+
+#: Canonical verbs understood by the engine.
+CANONICAL_COMMANDS: Tuple[str, ...] = (
+    "look",
+    "look_at",
+    "go",
+    "take",
+    "drop",
+    "inventory",
+    "use",
+    "help",
+    "history",
+    "quit",
+)
+
+#: Aliases (including abbreviations) mapped onto canonical verbs.
+COMMAND_ALIASES: Dict[str, str] = {
+    "look": "look",
+    "l": "look",
+    "examine": "look_at",
+    "inspect": "look_at",
+    "search": "look_at",
+    "read": "look_at",
+    "x": "look_at",
+    "go": "go",
+    "move": "go",
+    "walk": "go",
+    "travel": "go",
+    "head": "go",
+    "take": "take",
+    "grab": "take",
+    "get": "take",
+    "pick": "take",
+    "drop": "drop",
+    "discard": "drop",
+    "inventory": "inventory",
+    "inv": "inventory",
+    "i": "inventory",
+    "use": "use",
+    "pull": "use",
+    "push": "use",
+    "open": "use",
+    "activate": "use",
+    "help": "help",
+    "?": "help",
+    "history": "history",
+    "hist": "history",
+    "log": "history",
+    "quit": "quit",
+    "q": "quit",
+    "exit": "quit",
+}
+
+#: Direction words mapped onto their canonical direction name.
+DIRECTION_ALIASES: Dict[str, str] = {
+    "north": "north",
+    "n": "north",
+    "south": "south",
+    "s": "south",
+    "east": "east",
+    "e": "east",
+    "west": "west",
+    "w": "west",
+    "up": "up",
+    "u": "up",
+    "down": "down",
+    "d": "down",
+}
+
+#: Words ignored when matching item names ("take the rusty key" -> "rusty key").
+STOP_WORDS: Tuple[str, ...] = ("the", "a", "an", "some", "my", "at", "to", "up")
+
+#: Callback signature for item behaviours.
+ItemCallback = Callable[["GameEngine", "GameState"], None]
+
+#: A description is either static text or a function of the game state.
+Description = Union[str, Callable[["GameState"], str]]
+
+
+# --------------------------------------------------------------------------- #
+# World model
+# --------------------------------------------------------------------------- #
+
+
+@dataclass
+class Item:
+    """A tangible object in the world.
+
+    Attributes:
+        item_id: Unique machine-readable identifier.
+        name: Human readable name shown to the player.
+        description: Static text, or a callable taking the current
+            :class:`GameState` and returning the text to show.
+        portable: Whether the item may be picked up.
+        on_use: Optional callback invoked by the ``use`` command.
+        on_take: Optional callback invoked when the item enters the inventory.
+    """
+
+    item_id: str
+    name: str
+    description: Description
+    portable: bool = True
+    on_use: Optional[ItemCallback] = None
+    on_take: Optional[ItemCallback] = None
+
+    def render_description(self, state: "GameState") -> str:
+        """Return the item's description, resolving dynamic descriptions.
+
+        Args:
+            state: The current game state.
+
+        Returns:
+            The description text for this item.
+        """
+        if callable(self.description):
+            return str(self.description(state))
+        return self.description
+
+
+@dataclass
+class Exit:
+    """A directional connection between two rooms.
+
+    An exit may be locked.  Locks come in two flavours:
+
+    * ``required_item`` -- an item id.  If the player carries that item the
+      door is opened automatically when they try to walk through.
+    * ``required_flag`` -- a state flag that must be ``True`` for the exit to
+      be passable.  Used for doors opened by puzzles rather than keys.
+
+    Attributes:
+        direction: Canonical direction name ("north", "up", ...).
+        target: Id of the destination room.
+        required_item: Item id that unlocks the exit automatically.
+        required_flag: Flag that must be set for the exit to be open.
+        locked_message: Shown when the player cannot use the exit.
+        unlock_message: Shown when a key opens the exit automatically.
+    """
+
+    direction: str
+    target: str
+    required_item: Optional[str] = None
+    required_flag: Optional[str] = None
+    locked_message: str = "The way is blocked."
+    unlock_message: str = ""
+
+    def is_locked(self, state: "GameState") -> bool:
+        """Return ``True`` if the exit is currently impassable.
+
+        Args:
+            state: The current game state.
+
+        Returns:
+            Whether the exit is locked.
+        """
+        if self.required_flag is None:
+            return False
+        return not state.get_flag(self.required_flag)
+
+    def label(self, state: "GameState") -> str:
+        """Return a display label for the exit, marking locked ones.
+
+        Args:
+            state: The current game state.
+
+        Returns:
+            The direction, suffixed with ``(locked)`` when appropriate.
+        """
+        return f"{self.direction} (locked)" if self.is_locked(state) else self.direction
+
+
+@dataclass
+class Room:
+    """A location in the dungeon.
+
+    Attributes:
+        room_id: Unique machine-readable identifier.
+        name: Human readable room title.
+        description: Static text or a callable of the game state.
+        exits: Mapping of direction -> :class:`Exit`.
+        items: Ids of items currently lying in the room.
+    """
+
+    room_id: str
+    name: str
+    description: Description
+    exits: Dict[str, Exit] = field(default_factory=dict)
+    items: List[str] = field(default_factory=list)
+
+    def render_description(self, state: "GameState") -> str:
+        """Return the room description, resolving dynamic descriptions.
+
+        Args:
+            state: The current game state.
+
+        Returns:
+            The description text for this room.
+        """
+        if callable(self.description):
+            return str(self.description(state))
+        return self.description
+
+    def exit_labels(self, state: "GameState") -> str:
+        """Return a comma separated list of the room's exits.
+
+        Args:
+            state: The current game state.
+
+        Returns:
+            A string such as ``"north, east, south"``.
+        """
+        if not self.exits:
+            return "nowhere"
+        ordered = [self.exits[d].label(state) for d in sorted(self.exits)]
+        return ", ".join(ordered)
+
+
+# --------------------------------------------------------------------------- #
+# Game state
+# --------------------------------------------------------------------------- #
+
+
+class GameState:
+    """All mutable progress of a playthrough.
+
+    The state intentionally knows nothing about how commands are parsed or
+    printed; it is a plain data bag with a few convenience accessors.
+    """
+
+    def __init__(self, start_room: str) -> None:
+        """Initialise a fresh state.
+
+        Args:
+            start_room: Id of the room the player begins in.
+        """
+        self.current_room: str = start_room
+        self.inventory: List[str] = []
+        self.visited: Set[str] = {start_room}
+        self.flags: Dict[str, bool] = {}
+        self.history: List[str] = []
+
+    # -- flags ------------------------------------------------------------- #
+
+    def get_flag(self, name: str, default: bool = False) -> bool:
+        """Return a boolean flag, or ``default`` when it is unset.
+
+        Args:
+            name: Flag name.
+            default: Value returned when the flag has never been set.
+
+        Returns:
+            The flag value.
+        """
+        return bool(self.flags.get(name, default))
+
+    def set_flag(self, name: str, value: bool = True) -> None:
+        """Set a boolean flag.
+
+        Args:
+            name: Flag name.
+            value: Value to store.
+        """
+        self.flags[name] = bool(value)
+
+    # -- inventory --------------------------------------------------------- #
+
+    def has_item(self, item_id: str) -> bool:
+        """Return ``True`` if the player is carrying ``item_id``."""
+        return item_id in self.inventory
+
+    def add_item(self, item_id: str) -> None:
+        """Add an item to the inventory (idempotent)."""
+        if item_id not in self.inventory:
+            self.inventory.append(item_id)
+
+    def remove_item(self, item_id: str) -> bool:
+        """Remove an item from the inventory.
+
+        Returns:
+            ``True`` if the item was present and removed.
+        """
+        if item_id in self.inventory:
+            self.inventory.remove(item_id)
+            return True
+        return False
+
+    # -- history ----------------------------------------------------------- #
+
+    def record(self, message: str) -> None:
+        """Append a message to the event log.
+
+        Args:
+            message: Text to record.
+        """
+        self.history.append(message)
+
+    def recent_history(self, count: int = HISTORY_LIMIT) -> List[str]:
+        """Return the last ``count`` recorded messages.
+
+        Args:
+            count: Maximum number of entries to return.
+
+        Returns:
+            A list of history entries, oldest first.
+        """
+        return self.history[-count:]
+
+
+# --------------------------------------------------------------------------- #
+# The world: "A Small Dungeon"
+# --------------------------------------------------------------------------- #
+
+
+class Dungeon:
+    """Factory for the bundled mini-dungeon.
+
+    The dungeon owns the item callbacks, which is why they live here rather
+    than as free functions: the callbacks need access to the engine, and the
+    engine needs the dungeon's rooms and items.
+    """
+
+    def __init__(self) -> None:
+        """Create empty containers ready to be filled by :meth:`build`."""
+        self.rooms: Dict[str, Room] = {}
+        self.items: Dict[str, Item] = {}
+        self.start_room: str = "entrance"
+
+    def build(self) -> None:
+        """Populate the item and room tables."""
+        self._build_items()
+        self._build_rooms()
+
+    # -- items ------------------------------------------------------------- #
+
+    def _build_items(self) -> None:
+        """Create every item used by the dungeon."""
+        self._add_item(
+            Item(
+                item_id="rusted_key",
+                name="rusted key",
+                description=(
+                    "A small iron key, orange with rust. The teeth are worn but "
+                    "somebody cut them with care long ago."
+                ),
+                on_use=self._use_rusted_key,
+            )
+        )
+        self._add_item(
+            Item(
+                item_id="lever",
+                name="lever",
+                description=(
+                    "A heavy iron lever set into a floor plate, caked in dust. "
+                    "It is clearly connected to something large and heavy."
+                ),
+                on_use=self._use_lever,
+            )
+        )
+        self._add_item(
+            Item(
+                item_id="torch",
+                name="torch",
+                description=(
+                    "A pitch-soaked bundle wrapped in oilcloth. It still lights "
+                    "if you strike it, which is more than can be said for you."
+                ),
+                on_take=self._take_torch,
+            )
+        )
+        self._add_item(
+            Item(
+                item_id="golden_coin",
+                name="golden coin",
+                description=(
+                    "A golden coin stamped with the profile of a king nobody "
+                    "remembers. Worth a fortune, and about as useful as a "
+                    "sandwich in a storm."
+                ),
+                on_use=self._use_golden_coin,
+            )
+        )
+        self._add_item(
+            Item(
+                item_id="ancient_scroll",
+                name="ancient scroll",
+                description=(
+                    "A scroll of vellum so old it whispers when unrolled. The "
+                    "ink is the colour of dried blood."
+                ),
+                on_use=self._use_ancient_scroll,
+            )
+        )
+
+    def _add_item(self, item: Item) -> None:
+        """Register an item by id."""
+        self.items[item.item_id] = item
+
+    # -- item callbacks ---------------------------------------------------- #
+
+    def _use_rusted_key(self, engine: "GameEngine", state: "GameState") -> None:
+        """Use the rusted key: unlock the armory door if the player is there."""
+        room = engine.current_room()
+        exit_ = room.exits.get("north")
+        if exit_ is not None and exit_.required_item == "rusted_key":
+            if exit_.is_locked(state):
+                state.set_flag("armory_north_open", True)
+                engine.emit(exit_.unlock_message or "The key turns with a groan.")
+            else:
+                engine.emit("The door to the north is already standing open.")
+        else:
+            engine.emit("The rusted key fits nothing you can see from here.")
+
+    def _use_lever(self, engine: "GameEngine", state: "GameState") -> None:
+        """Pull the lever: only works in the library, opens the secret way."""
+        if state.current_room != "library":
+            engine.emit("You heave at the lever, but nothing here answers.")
+            return
+        if state.get_flag("library_lever_pulled"):
+            engine.emit("The lever is already down. The bookshelf has moved.")
+            return
+        state.set_flag("library_lever_pulled", True)
+        engine.emit(
+            "You grip the lever and pull. Gears shriek somewhere behind the "
+            "wall, and the great bookshelf grinds sideways across the floor.\n"
+            "A narrow passage gapes to the WEST."
+        )
+
+    def _take_torch(self, engine: "GameEngine", state: "GameState") -> None:
+        """Light the torch when it is picked up, brightening the armory."""
+        state.set_flag("torch_lit", True)
+        engine.emit("You strike the torch alight. Warm light spills into the dark.")
+
+    def _use_golden_coin(self, engine: "GameEngine", state: "GameState") -> None:
+        """Admire the coin. It does nothing, but says something funny."""
+        engine.emit(
+            "You flip the golden coin, catch it, and put it back in your pocket. "
+            "It has no power here -- though it will certainly buy drinks elsewhere."
+        )
+
+    def _use_ancient_scroll(self, engine: "GameEngine", state: "GameState") -> None:
+        """Read the scroll and trigger the secret ending."""
+        state.set_flag("won", True)
+        engine.emit(
+            "You break the seal and unroll the scroll. The ink rearranges itself "
+            "as you watch, spelling out a single sentence:\n\n"
+            "    'THE DUNGEON WAS NEVER A PRISON. IT WAS A LIBRARY, AND YOU ARE "
+            "THE AUTHOR NOW.'\n\n"
+            "The torchlight folds inward. The stone walls become pages. Somewhere "
+            "far above, a pen is lifted from the ink."
+        )
+
+    # -- rooms ------------------------------------------------------------- #
+
+    def _build_rooms(self) -> None:
+        """Create every room and wire the exits together."""
+        self._add_room(
+            Room(
+                room_id="entrance",
+                name="Entrance Hall",
+                description=(
+                    "A collapsed entry hall of cracked flagstones. Wind moans "
+                    "through a broken portcullis to the north and the smell of "
+                    "old paper drifts from the shelves beyond it."
+                ),
+                exits={
+                    "north": Exit("north", "library"),
+                    "east": Exit("east", "armory"),
+                    "south": Exit("south", "garden"),
+                },
+                items=["rusted_key"],
+            )
+        )
+        self._add_room(
+            Room(
+                room_id="library",
+                name="Library",
+                description=self._describe_library,
+                exits={
+                    "south": Exit("south", "entrance"),
+                    "west": Exit(
+                        "west",
+                        "secret",
+                        required_flag="library_lever_pulled",
+                        locked_message=(
+                            "The dusty bookshelf is wedged against the west wall. "
+                            "It will not budge by hand -- perhaps there is some "
+                            "mechanism in this room that could move it."
+                        ),
+                    ),
+                },
+                items=["lever"],
+            )
+        )
+        self._add_room(
+            Room(
+                room_id="armory",
+                name="Armory",
+                description=self._describe_armory,
+                exits={
+                    "west": Exit("west", "entrance"),
+                    "north": Exit(
+                        "north",
+                        "treasure",
+                        required_item="rusted_key",
+                        required_flag="armory_north_open",
+                        locked_message=(
+                            "A steel-bound door bars the way north. The lock is "
+                            "old and stubborn: you would need a key -- something "
+                            "rusted, perhaps."
+                        ),
+                        unlock_message=(
+                            "You slide the rusted key into the lock. It grinds, "
+                            "catches, and turns. The steel door swings open to "
+                            "the NORTH."
+                        ),
+                    ),
+                },
+                items=["torch"],
+            )
+        )
+        self._add_room(
+            Room(
+                room_id="treasure",
+                name="Treasure Room",
+                description=(
+                    "A vaulted chamber of glinting dust. Scratched into the far "
+                    "wall, above a dry fountain, someone has carved a riddle:\n\n"
+                    "    'I have cities, but no houses. Mountains, but no trees. "
+                    "Water, but no fish. What am I?'\n\n"
+                    "Nobody has ever answered it. Nobody is left to try."
+                ),
+                exits={"south": Exit("south", "armory")},
+                items=["golden_coin"],
+            )
+        )
+        self._add_room(
+            Room(
+                room_id="secret",
+                name="Secret Chamber",
+                description=(
+                    "A round room untouched by damp or time. Shelves curve around "
+                    "the walls, and on a stone plinth rests a single scroll."
+                ),
+                exits={"east": Exit("east", "library")},
+                items=["ancient_scroll"],
+            )
+        )
+        self._add_room(
+            Room(
+                room_id="garden",
+                name="Garden",
+                description=(
+                    "A walled garden open to a grey sky. Grass has cracked the "
+                    "paving; a dry fountain still murmurs to itself.\n\n"
+                    "You've found peace."
+                ),
+                exits={"north": Exit("north", "entrance")},
+            )
+        )
+
+    def _add_room(self, room: Room) -> None:
+        """Register a room by id."""
+        self.rooms[room.room_id] = room
+
+    @staticmethod
+    def _describe_library(state: "GameState") -> str:
+        """Describe the library, which changes once the lever is pulled."""
+        base = (
+            "Tall shelves lean under a ceiling of cobwebs. Most of the books have "
+            "rotted into brown pulp, but the smell is almost respectable."
+        )
+        if state.get_flag("library_lever_pulled"):
+            return (
+                base
+                + "\n\nThe great bookshelf has been dragged aside, baring a narrow "
+                "passage to the WEST. The lever sits where you left it."
+            )
+        return (
+            base
+            + "\n\nA massive bookshelf dominates the west wall, wedged so firmly "
+            "into the floor that not even a draftsman's ruler fits behind it."
+        )
+
+    @staticmethod
+    def _describe_armory(state: "GameState") -> str:
+        """Describe the armory, brighter once the torch is lit."""
+        base = (
+            "Racks of rotted spears line the walls. A steel-bound door stands "
+            "closed to the north."
+        )
+        if state.get_flag("torch_lit"):
+            return (
+                base
+                + "\n\nYour torch throws flickering light across the rusted racks, "
+                "and long shadows dance along the ceiling."
+            )
+        return base + "\n\nThe dark here is thick enough to lean on."
+
+
+# --------------------------------------------------------------------------- #
+# Output helpers
+# --------------------------------------------------------------------------- #
+
+
+def banner() -> str:
+    """Return the ASCII banner printed when the game starts.
+
+    Returns:
+        A multi-line banner string.
+    """
+    width = SEPARATOR_WIDTH
+    title = "T H E   S M A L L   D U N G E O N"
+    subtitle = "a text adventure in six rooms"
+    lines: List[str] = [
+        "+" + "-" * (width - 2) + "+",
+        "|" + title.center(width - 2) + "|",
+        "|" + subtitle.center(width - 2) + "|",
+        "+" + "-" * (width - 2) + "+",
+    ]
+    return "\n".join(lines)
+
+
+def victory_banner() -> str:
+    """Return the ASCII banner printed when the secret ending is reached.
+
+    Returns:
+        A multi-line victory string.
+    """
+    width = SEPARATOR_WIDTH
+    lines: List[str] = [
+        "*" * width,
+        "*" + "V I C T O R Y".center(width - 2) + "*",
+        "*" + "You found the secret ending.".center(width - 2) + "*",
+        "*" * width,
+    ]
+    return "\n".join(lines)
+
+
+# --------------------------------------------------------------------------- #
+# Engine
+# --------------------------------------------------------------------------- #
+
+
+class GameEngine:
+    """Parses player input, mutates the :class:`GameState` and prints output.
+
+    The engine owns the world tables (read-only after construction) and a
+    single :class:`GameState` instance.  All output goes through :meth:`emit`,
+    which both prints and records the message in the state's history.
+    """
+
+    def __init__(self, rooms: Dict[str, Room], items: Dict[str, Item], start_room: str) -> None:
+        """Initialise the engine.
+
+        Args:
+            rooms: Mapping of room id -> :class:`Room`.
+            items: Mapping of item id -> :class:`Item`.
+            start_room: Id of the room the player begins in.
+        """
+        self._rooms: Dict[str, Room] = rooms
+        self._items: Dict[str, Item] = items
+        self.state: GameState = GameState(start_room)
+
+    # -- world access ------------------------------------------------------ #
+
+    def current_room(self) -> Room:
+        """Return the room the player occupies."""
+        return self._rooms[self.state.current_room]
+
+    def get_item(self, item_id: str) -> Item:
+        """Return an item by id.
+
+        Args:
+            item_id: The item identifier.
+
+        Returns:
+            The matching :class:`Item`.
+
+        Raises:
+            KeyError: If no such item exists.
+        """
+        return self._items[item_id]
+
+    # -- output ------------------------------------------------------------ #
+
+    def emit(self, message: str, record: bool = True) -> None:
+        """Print a message and optionally record it in the history.
+
+        Args:
+            message: The text to print.
+            record: Whether to append the message to the event log.
+        """
+        print(message)
+        if record:
+            self.state.record(message)
+
+    def _result(self, message: str) -> None:
+        """Print a rule followed by a command result."""
+        print(SEPARATOR)
+        self.emit(message)
+
+    # -- parsing ----------------------------------------------------------- #
+
+    @staticmethod
+    def _normalise(raw: str) -> str:
+        """Lower-case, strip punctuation and collapse whitespace.
+
+        Args:
+            raw: The raw line typed by the player.
+
+        Returns:
+            A normalised command string.
+        """
+        cleaned = raw.strip().lower()
+        for ch in ".,!;:":
+            cleaned = cleaned.replace(ch, " ")
+        return " ".join(cleaned.split())
+
+    def resolve_command(self, token: str) -> Optional[str]:
+        """Map a typed word onto a canonical command.
+
+        Resolution order: exact alias, unique prefix of an alias.
+
+        Args:
+            token: The first word of the player's input.
+
+        Returns:
+            A canonical command name, or ``None`` if unrecognised.
+        """
+        if token in COMMAND_ALIASES:
+            return COMMAND_ALIASES[token]
+        matches = {
+            COMMAND_ALIASES[alias]
+            for alias in COMMAND_ALIASES
+            if alias.startswith(token) and len(alias) > len(token)
+        }
+        if len(matches) == 1:
+            return matches.pop()
+        return None
+
+    @staticmethod
+    def resolve_direction(token: str) -> Optional[str]:
+        """Map a typed word onto a canonical direction.
+
+        Args:
+            token: A word such as ``"n"`` or ``"north"``.
+
+        Returns:
+            A canonical direction name, or ``None``.
+        """
+        return DIRECTION_ALIASES.get(token)
+
+    def parse(self, raw: str) -> Tuple[Optional[str], str]:
+        """Split a raw input line into a canonical verb and an argument.
+
+        Handles bare directions (``"n"`` -> ``("go", "north")``), synonyms
+        (``"grab key"`` -> ``("take", "key")``) and prefixes
+        (``"inv"`` -> ``("inventory", "")``).
+
+        Args:
+            raw: The raw line typed by the player.
+
+        Returns:
+            A ``(verb, argument)`` tuple. ``verb`` is ``None`` for empty input
+            or unrecognised commands.
+        """
+        text = self._normalise(raw)
+        if not text:
+            return None, ""
+
+        verb_word, _, rest = text.partition(" ")
+        rest = rest.strip()
+
+        # A bare direction is a movement command.
+        direction = self.resolve_direction(verb_word)
+        if direction is not None:
+            return "go", direction
+
+        command = self.resolve_command(verb_word)
+        if command is None:
+            return None, text
+
+        # "look at <item>" / "examine <item>": drop a leading preposition.
+        if command == "look_at":
+            for prefix in ("at ", "upon "):
+                if rest.startswith(prefix):
+                    rest = rest[len(prefix) :].strip()
+                    break
+        if command == "go" and not rest:
+            return "go", ""
+        return command, rest
+
+    # -- item matching ----------------------------------------------------- #
+
+    @staticmethod
+    def _clean_term(term: str) -> str:
+        """Strip stop words from an item phrase.
+
+        Args:
+            term: A phrase typed by the player.
+
+        Returns:
+            The phrase with leading articles removed.
+        """
+        words = term.split()
+        while words and words[0] in STOP_WORDS:
+            words.pop(0)
+        return " ".join(words)
+
+    def _score_item(self, item_id: str, term: str) -> int:
+        """Score how well an item matches a search term.
+
+        Args:
+            item_id: Id of the candidate item.
+            term: The cleaned search phrase.
+
+        Returns:
+            0 for no match, 1 for a weak match, 2 for a prefix match and
+            3 for an exact id/name match.
+        """
+        item = self._items[item_id]
+        name = item.name.lower()
+        words = term.split()
+        if item_id == term or name == term:
+            return 3
+        if name.startswith(term):
+            return 2
+        if term in name:
+            return 1
+        if words and all(word in name for word in words):
+            return 1
+        return 0
+
+    def resolve_item(self, term: str, pool: Sequence[str]) -> Optional[str]:
+        """Find the item in ``pool`` that best matches ``term``.
+
+        Args:
+            term: The phrase typed by the player.
+            pool: Candidate item ids.
+
+        Returns:
+            The matching item id, or ``None`` if nothing matched unambiguously.
+        """
+        cleaned = self._clean_term(term)
+        if not cleaned or not pool:
+            return None
+        scored: List[Tuple[int, str]] = [
+            (self._score_item(item_id, cleaned), item_id) for item_id in pool
+        ]
+        best = max(score for score, _ in scored)
+        if best == 0:
+            return None
+        winners = [item_id for score, item_id in scored if score == best]
+        if len(winners) > 1:
+            names = ", ".join(sorted(self._items[i].name for i in winners))
+            self.emit(f"Which one did you mean? ({names})")
+            return None
+        return winners[0]
+
+    # -- rendering --------------------------------------------------------- #
+
+    def _item_line(self, item_ids: Sequence[str]) -> str:
+        """Return a rendered list of item names.
+
+        Args:
+            item_ids: Item ids to render.
+
+        Returns:
+            A phrase such as ``"a rusted key, a torch"``.
+        """
+        names = [self._items[item_id].name for item_id in item_ids]
+        if not names:
+            return ""
+        if len(names) == 1:
+            return f"a {names[0]}"
+        return ", ".join(names[:-1]) + f" and a {names[-1]}"
+
+    def render_room(self) -> str:
+        """Render the current room: title, description, items and exits.
+
+        Returns:
+            A multi-line description of the current room.
+        """
+        room = self.current_room()
+        parts: List[str] = [room.name.upper(), "", room.render_description(self.state)]
+        if room.items:
+            parts.append("")
+            parts.append(f"You can see {self._item_line(room.items)} here.")
+        parts.append("")
+        parts.append(f"Exits: {room.exit_labels(self.state)}.")
+        return "\n".join(parts)
+
+    # -- commands ---------------------------------------------------------- #
+
+    def cmd_look(self, _argument: str) -> None:
+        """Describe the current room and everything visible in it."""
+        self._result(self.render_room())
+
+    def cmd_look_at(self, argument: str) -> None:
+        """Examine an item in the room or in the inventory.
+
+        Args:
+            argument: The item phrase typed by the player.
+        """
+        if not argument:
+            self.cmd_look("")
+            return
+        pool = list(self.current_room().items) + list(self.state.inventory)
+        item_id = self.resolve_item(argument, pool)
+        if item_id is None:
+            self._result(f"You see no '{self._clean_term(argument)}' here.")
+            return
+        self._result(self._items[item_id].render_description(self.state))
+
+    def cmd_go(self, argument: str) -> None:
+        """Move the player in a direction, handling locked doors.
+
+        Args:
+            argument: A canonical direction name.
+        """
+        if not argument:
+            self._result("Go where? Try 'north', 'south', 'east' or 'west'.")
+            return
+        direction = self.resolve_direction(argument)
+        if direction is None:
+            self._result(f"'{argument}' is not a direction you can travel.")
+            return
+
+        room = self.current_room()
+        exit_ = room.exits.get(direction)
+        if exit_ is None:
+            self._result(f"You cannot go {direction} from here.")
+            return
+
+        if exit_.is_locked(self.state):
+            key_id = exit_.required_item
+            if key_id is not None and self.state.has_item(key_id):
+                self.state.set_flag(exit_.required_flag or f"{room.room_id}_{direction}_open", True)
+                self._result(exit_.unlock_message or "The lock yields.")
+            else:
+                self._result(exit_.locked_message)
+                return
+
+        self.state.current_room = exit_.target
+        first_visit = exit_.target not in self.state.visited
+        self.state.visited.add(exit_.target)
+        message = f"You travel {direction}.\n\n" + self.render_room()
+        if first_visit:
+            message += "\n\n(New place discovered.)"
+        self._result(message)
+
+    def cmd_take(self, argument: str) -> None:
+        """Pick up an item lying in the current room.
+
+        Args:
+            argument: The item phrase typed by the player.
+        """
+        if not argument:
+            self._result("Take what?")
+            return
+        room = self.current_room()
+        item_id = self.resolve_item(argument, room.items)
+        if item_id is None:
+            self._result(f"There is no '{self._clean_term(argument)}' here to take.")
+            return
+        item = self._items[item_id]
+        if not item.portable:
+            self._result(f"The {item.name} is far too heavy to carry.")
+            return
+        room.items.remove(item_id)
+        self.state.add_item(item_id)
+        self._result(f"You take the {item.name}.")
+        if item.on_take is not None:
+            item.on_take(self, self.state)
+
+    def cmd_drop(self, argument: str) -> None:
+        """Drop an item from the inventory into the current room.
+
+        Args:
+            argument: The item phrase typed by the player.
+        """
+        if not argument:
+            self._result("Drop what?")
+            return
+        item_id = self.resolve_item(argument, list(self.state.inventory))
+        if item_id is None:
+            self._result(f"You are not carrying '{self._clean_term(argument)}'.")
+            return
+        item = self._items[item_id]
+        self.state.remove_item(item_id)
+        self.current_room().items.append(item_id)
+        self._result(f"You drop the {item.name}.")
+
+    def cmd_inventory(self, _argument: str) -> None:
+        """List the contents of the player's inventory."""
+        if not self.state.inventory:
+            self._result("You are carrying nothing but your wits.")
+            return
+        lines = ["You are carrying:"]
+        for item_id in self.state.inventory:
+            lines.append(f"  - {self._items[item_id].name}")
+        self._result("\n".join(lines))
+
+    def cmd_use(self, argument: str) -> None:
+        """Activate an item's ``on_use`` behaviour.
+
+        Args:
+            argument: The item phrase typed by the player.
+        """
+        if not argument:
+            self._result("Use what?")
+            return
+        pool = list(self.state.inventory) + list(self.current_room().items)
+        item_id = self.resolve_item(argument, pool)
+        if item_id is None:
+            self._result(f"You see no '{self._clean_term(argument)}' here.")
+            return
+        item = self._items[item_id]
+        if item.on_use is None:
+            self._result(f"The {item.name} does nothing useful on its own.")
+            return
+        item.on_use(self, self.state)
+        if self.state.get_flag("won"):
+            print(SEPARATOR)
+            self.emit(victory_banner())
+            self.emit("Type 'quit' to leave the dungeon, or keep exploring.")
+
+    def cmd_help(self, _argument: str) -> None:
+        """Print the list of available commands."""
+        lines = [
+            "Available commands:",
+            "  look / l ................. describe the current room",
+            "  look at <item> / x <item>  examine something",
+            "  go <dir> / n / s / e / w ... travel (also: move, walk)",
+            "  take <item> .............. pick something up (also: grab, get)",
+            "  drop <item> .............. put something down",
+            "  inventory / i ............ list what you carry",
+            "  use <item> ............... activate an item (also: read, pull)",
+            "  history .................. show the last events",
+            "  help ..................... show this list",
+            "  quit ..................... leave the dungeon",
+            "",
+            "Tip: abbreviations work -- 'inv', 'ex key' and 'n' are all fine.",
+        ]
+        self._result("\n".join(lines))
+
+    def cmd_history(self, _argument: str) -> None:
+        """Print the last few recorded events."""
+        entries = self.state.recent_history()
+        if not entries:
+            self._result("Nothing has happened yet.")
+            return
+        lines = [f"Last {len(entries)} event(s):"]
+        for index, entry in enumerate(entries, start=1):
+            first_line = entry.splitlines()[0] if entry.splitlines() else entry
+            lines.append(f"  {index:>2}. {first_line}")
+        self._result("\n".join(lines))
+
+    def cmd_quit(self, _argument: str) -> bool:
+        """End the game.
+
+        Returns:
+            ``False`` always; present for uniform dispatch signatures.
+        """
+        self._result("Leaving the dungeon. Farewell, adventurer.")
+        return False
+
+    # -- dispatch ---------------------------------------------------------- #
+
+    def _dispatch(self, command: Optional[str], argument: str) -> bool:
+        """Route a parsed command to its handler.
+
+        Args:
+            command: A canonical command name, or ``None``.
+            argument: The remainder of the input line.
+
+        Returns:
+            ``False`` if the game should stop, ``True`` otherwise.
+        """
+        handlers: Dict[str, Callable[[str], bool]] = {
+            "look": lambda arg: (self.cmd_look(arg), True)[1],
+            "look_at": lambda arg: (self.cmd_look_at(arg), True)[1],
+            "go": lambda arg: (self.cmd_go(arg), True)[1],
+            "take": lambda arg: (self.cmd_take(arg), True)[1],
+            "drop": lambda arg: (self.cmd_drop(arg), True)[1],
+            "inventory": lambda arg: (self.cmd_inventory(arg), True)[1],
+            "use": lambda arg: (self.cmd_use(arg), True)[1],
+            "help": lambda arg: (self.cmd_help(arg), True)[1],
+            "history": lambda arg: (self.cmd_history(arg), True)[1],
+            "quit": self.cmd_quit,
+        }
+        if command is None:
+            self._result(
+                "I don't understand that. Type 'help' for a list of commands."
+            )
+            return True
+        handler = handlers.get(command)
+        if handler is None:  # pragma: no cover - defensive
+            self._result("That command is not implemented.")
+            return True
+        return handler(argument)
+
+    def handle_line(self, raw: str) -> bool:
+        """Parse and execute one line of input.
+
+        Args:
+            raw: The raw line typed by the player.
+
+        Returns:
+            ``False`` if the game should stop, ``True`` otherwise.
+        """
+        command, argument = self.parse(raw)
+        return self._dispatch(command, argument)
+
+    # -- main loop --------------------------------------------------------- #
+
+    def run(self) -> None:
+        """Run the read-eval-print loop until the player quits."""
+        print(banner())
+        print(SEPARATOR)
+        self.emit(self.render_room())
+        self.emit("Type 'help' if you get stuck.")
+        while True:
+            try:
+                raw = input("\n> ")
+            except (EOFError, KeyboardInterrupt):
+                print()
+                self.emit("The dungeon releases you. Goodbye!")
+                return
+            if not self.handle_line(raw):
+                return
+
+
+# --------------------------------------------------------------------------- #
+# Entry point
+# --------------------------------------------------------------------------- #
+
+
+def main() -> None:
+    """Build the dungeon, print the banner and run the game loop."""
+    dungeon = Dungeon()
+    dungeon.build()
+    engine = GameEngine(dungeon.rooms, dungeon.items, dungeon.start_room)
+    try:
+        engine.run()
+    except Exception as exc:  # pragma: no cover - last-resort safety net
+        print(f"\nAn unexpected error occurred: {exc}", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()
+```

@@ -38,10 +38,10 @@ builds, configures or restarts anything.
   (IQ3_S, IQ2, IQ1_M, ...), and never IQ4_XS. Say which Q4/Q8 file you mean and its size.
 - **Hardware limits:** CUDA 12.x only; no fp8, no FlashAttention-2, no FP4/NVFP4 or `*_fast` fp8
   paths (sm_70). A model or format that needs them is "not applicable".
-- **Stack:** llama.cpp (production build b11819, `0693dbfb9`, 2026-10-22) behind llama-swap; the
+- **Stack:** llama.cpp (production build b13237, `e985837fb`, 2026-12-13) behind llama-swap; the
   **Strata** engine (github.com/Niko1221/Strata, checkout at `src/strata`, last seen 2026-10-21) serves
   Qwen3.8-Flash-Next 125B MoE (UD-Q4_K_XL) as `flash`. Current roster: Qwen3.8-27B (`coding`, `big`),
-  Qwen3.6-35B-A3B (`chat`), Gemma-4-12B (`small`), Qwen3-Coder-Next (`coder-next`), plus Gemma comparison models.
+  Qwen4-35B-A3B (`chat`), Gemma-4-12B (`small`), plus Gemma comparison models. `flash` is also the long-running agentic coder (`coder-next` retired 2026-12-13).
 
 ## What to look for
 
@@ -54,7 +54,7 @@ builds, configures or restarts anything.
 3. **Strata:** new releases/tags/commits at github.com/Niko1221/Strata (release notes, changelog,
    issues). Flag: new model support, speed-ups on Volta, vision/GPU-encoder changes, bug fixes that
    affected us (parity, OOM, `--spec`, context limits), breaking config changes.
-4. **llama.cpp:** release notes since b11819 (check the latest `b` tag). Flag: new model architectures,
+4. **llama.cpp:** release notes since b13237 (check the latest `b` tag). Flag: new model architectures,
    MTP/speculative improvements, MoE offload or `--n-cpu-moe`, KV-quant options on sm_70, server/API
    changes (tool calls, reasoning, vision/mmproj), CUDA regressions on Volta. Remember a new build is
    never pulled straight into production: it is built in a separate clone and A/B tested first.
@@ -95,6 +95,6 @@ builds, configures or restarts anything.
 
 - [ ] Every model finding shows Q4/Q8 file size and a VRAM + RAM fit statement.
 - [ ] No Q3-or-lower, IQ4_XS, fp8, FP4 or FlashAttention-2-only recommendation without a "not applicable" label.
-- [ ] Strata and llama.cpp versions compared against the current ones (b11819, Strata checkout of 2026-10-21).
+- [ ] Strata and llama.cpp versions compared against the current ones (b13237, Strata checkout of 2026-10-21).
 - [ ] Board checked for duplicates; exactly one card filed (or none).
 - [ ] No server files, configs, downloads or services were touched.

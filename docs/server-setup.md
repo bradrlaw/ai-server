@@ -264,7 +264,8 @@ less fragile and engines independently upgradable.
    are kept only for benchmark scripts (`power-cap-sweep.py`, `bench-qwen3.6-*.sh`, `pxq-bench.py`,
    `pxq-ppl-run.sh`), as are `cold/qwen3.6-27b-mtp/` (the pre-3.8 coding model,
    `mtp-scenario-bench.py`) and the pre-A/B `big` file `cold/qwen3.8-27b/Qwen3.8-27B-UD-Q6_K_XL.gguf`
-   (`bench-qwen3.8-27b.sh`). Until 2026-10-15 the
+   (`bench-qwen3.8-27b.sh`). `cold/qwen3.6-35b-a3b-mtp/` is the retired `chat` (UD-Q6_K + MTP + mmproj,
+   replaced by Qwen4 on 2026-12-13, ADR-0042), kept for rollback and `mtp-bench.py`. Until 2026-10-15 the
    `agentic`/`heavy-coding` overlays pinned their parallel pools to them, so switching into
    those modes paid a multi-minute HDD load (heavy-coding: 2.5 min for `chat`, 3 min total)
    and `agentic` served the pre-3.8 coding model; the
@@ -274,9 +275,9 @@ less fragile and engines independently upgradable.
    slot's `model:` (none do today). The benchmark/eval scripts hard-code paths too
    (`bench-*.sh`, `roster-gsm8k-eval.sh`, `*-bench.py`, `pxq-*`), so run
    `grep -rn '<dir-or-file>' config/ scripts/` first and update every hit in the same change.
-   Only the occasional `coder-next` slot is served from
-   `cold/` (base config, load-on-demand); the daily/base served slots (`coding`+`chat`+`small`,
-   uncensored-heretic, etc.) stay on the hot NVMe tier.
+   No served slot loads from `cold/` today (`coder-next` did until it was retired for `flash`,
+   ADR-0044; its weights stay in `cold/qwen3-coder-next`); the served slots (`coding`+`chat`+`small`,
+   `flash`, uncensored-heretic, etc.) stay on the hot NVMe tier.
 
 ---
 
@@ -296,7 +297,10 @@ less fragile and engines independently upgradable.
    *(Rebuilt 2026-07-27 for archs `52;60;61;70` after the P100 died (ADR-0017). Since
    2026-10-15 the script builds into a staging folder before swapping; see "llama.cpp
    usage notes" below. **Updated 2026-10-22 to b11819 / `0693dbfb9`** ([ADR-0030](adr/0030-llama-cpp-b11819-update.md)):
-   `coding` decode +17%, no flag changes. The b9850 build is kept as `build.b9850-golden/`.)*
+   `coding` decode +17%, no flag changes. The b9850 build is kept as `build.b9850-golden/`.
+   **Updated 2026-12-13 to b13237 / `e985837fb`** ([ADR-0043](adr/0043-llama-cpp-b13237-update.md)):
+   needed for Qwen4; `chat`/`coder-next` prefill about 3-4x, no flag changes. The b11819 build is kept
+   as `build.b11819-golden/`.)*
 5. ✅ **Docker + NVIDIA Container Toolkit** (`scripts/install-docker-nvidia.sh`). llama.cpp
    stayed native; the CPU app tier runs in Docker Compose (ADR-0006).
 6. ✅ Evaluated **vLLM** on the V100s: it runs, but the track was dropped 2026-07-18 (ADR-0004).
@@ -317,9 +321,9 @@ GPUs:    nvidia-smi order: 0=Titan X (stopgap, was P100)  1=V100  2=V100
          → set CUDA_DEVICE_ORDER=PCI_BUS_ID to align with nvidia-smi
 NVLink:  none (all PHB / PCIe gen3)
 gcc:     13.3.0
-llama.cpp clone: /srv/ai/src/llama.cpp   (b11819 / 0693dbfb9 since 2026-10-22; was b9850 / 4f31eedb0)
+llama.cpp clone: /srv/ai/src/llama.cpp   (b13237 / e985837fb since 2026-12-13; before: b11819 / 0693dbfb9, b9850 / 4f31eedb0)
 llama.cpp build: /srv/ai/src/llama.cpp/build/bin  (built by scripts/build-llama.sh)
-llama.cpp fallback: /srv/ai/src/llama.cpp/build.b9850-golden  (the pre-update build; ADR-0030)
+llama.cpp fallback: /srv/ai/src/llama.cpp/build.b11819-golden  (previous build; ADR-0043), build.b9850-golden (ADR-0030)
 docker:  29.6.1 + Compose v5.3.0, NVIDIA Container Toolkit 1.19.1 (CPU app tier)
 ```
 
@@ -682,7 +686,7 @@ live, rendered `config/llama-swap.yaml`, so it always matches what the router se
 ```bash
 scripts/bench-models.sh --list                 # show model names + GPU pinning
 scripts/bench-models.sh                         # bench the daily set (coding chat small)
-scripts/bench-models.sh coding chat gemma-31b   # bench specific models by name
+scripts/bench-models.sh coding chat big        # bench specific models by name
 scripts/bench-models.sh --all                   # every model in the config
 scripts/bench-models.sh --free coding           # unload llama-swap models first (avoid OOM)
 
@@ -772,7 +776,9 @@ the 580-server packages, upgrade them, re-hold, reboot immediately, then run the
   promote it: `git checkout -- ggml/src/ggml-cuda/common.cuh`, `git fetch`/`git merge --ff-only`
   in `src/llama.cpp`, rerun `scripts/build-llama.sh`. The 2026-10-22 update followed this
   path ([ADR-0030](adr/0030-llama-cpp-b11819-update.md), results in
-  [benchmarking.md](benchmarking.md#llamacpp-update-b9850-to-b11819--ab-on-the-v100s-2026-10-22)).
+  [benchmarking.md](benchmarking.md#llamacpp-update-b9850-to-b11819--ab-on-the-v100s-2026-10-22)),
+  and so did the 2026-12-13 update to b13237 ([ADR-0043](adr/0043-llama-cpp-b13237-update.md),
+  harness in `docs/data/llamacpp-b13237-ab-20261213/harness/`).
   The benchmark scripts take `LLAMA_SERVER_BIN` / `LLAMA_BENCH_BIN` so they can run against a
   build that isn't `build/`.
 - **Version string:** since upstream's semantic-versioning change (#26839, 2026-08-12)
@@ -1172,11 +1178,13 @@ Install/update: `sudo /srv/ai/scripts/install-llama-swap-service.sh`.
 | model    | file                               | GPU(s)      | ctx   | VRAM   |
 |----------|------------------------------------|-------------|-------|--------|
 | `coding` | Qwen3.8-27B **Q6_K + MTP**         | idx1        | 163840 | ~30.7 GB (q8_0 KV, MTP self-spec) |
-| `chat`   | Qwen3.6-35B-A3B **UD-Q6_K + MTP**  | idx2        | 98304 | ~31.5 GB (q8_0 KV, MTP self-spec) |
+| `chat`   | Qwen4-35B-A3B **UD-Q4_K_XL + MTP** (Q8_0 engram in host RAM) | idx2 | 196608 | ~30.8 GB (q8_0 KV, MTP self-spec), effort low; alias `qwen4` |
 | `big`    | Qwen3.8-27B **UD-Q8_K_XL + MTP** (split) | idx1+idx2   | 262144 | ~51 GB (23+28), f16 KV, ttl 300s |
 | `small`   | **Gemma-4-12B** dense QAT UD-Q4_K_XL | idx0 (Titan X) | 32768 | ~6.3 GB weights, always-on, `--reasoning-budget 0`, MTP draft stripped (crashes on Maxwell). Titan X stopgap: the Gemma-4-26B-A4B MoE returns with a 16 GB+ card (ADR-0017); the old `small-12b` fallback was removed as a duplicate meanwhile |
-| `gemma-31b` | **Gemma-4-31B** QAT UD-Q4_K_XL  | idx1        | 131072 | ~26 GB (q8_0 KV), ttl 600s (evicts coding), ub2048 |
-| `gemma-26b` | **Gemma-4-26B-A4B** MoE QAT     | idx2        | 131072 | ~18 GB, ttl 600s (evicts chat), ub2048 |
+
+The Gemma comparison slots `gemma-31b` (Gemma-4-31B) and `gemma-26b` (Gemma-4-26B-A4B MoE)
+were retired 2026-12-13 (ADR-0045). The 31B weights moved to `models/cold/gemma-4-31b`; the 26B
+MoE weights stay in `models/gemma-4-26b-a4b` for `small`'s return to a 16 GB+ idx0 card.
 
 **Open WebUI display names.** The model-picker dropdown shows a friendly label per
 model so the profile names aren't mixed up, set via **Admin Panel → Settings → Models →**
@@ -1187,28 +1195,27 @@ the short name (`chat`, `coding`, …) so the plan-build MCP tool, llama-swap ro
 | API id (unchanged) | Open WebUI display name |
 |--------------------|-------------------------|
 | `coding`           | `coding (Qwen3.8-27B)` |
-| `chat`             | `chat (Qwen3.6-35B-A3B MoE)` |
+| `chat`             | `chat (Qwen4-35B-A3B MoE)` |
+| `qwen4-high`       | `qwen4-high (chat, effort high)` |
 | `big`              | `big (Qwen3.8-27B UD-Q8_K_XL)` |
-| `coder-next`       | `coder-next (Qwen3-Coder-Next 80B-A3B)` |
-| `small`             | `small (Gemma-4-26B-A4B MoE)` |
+| `flash`            | `flash (Qwen3.8-Flash-Next 125B MoE)` |
+| `small`            | `small (Gemma-4-12B)` |
 
 (The `plan-build` MCP tool carries the same labels in its output bylines/param hints via its
 `MODEL_LABELS` map — keep the two in sync if a model is swapped.)
 
 **Routing = matrix (3 cards).** The idx0 slot `(f | fu)` (`small` or `small-uncensored`) is in
 every set, so it's never evicted by V100 traffic and runs CONCURRENTLY with the V100 models.
-V100 sets: `qq: c & h` (daily), `qg: c & y`, `gq: x & h`, `gg: x & y` (any Qwen/Gemma pairing
-across idx1/idx2), `qw: w & h`, `max: b` (big splits both V100s), `cn: n` (coder-next, both
-V100s). Verified 2026-07-02: coding(idx1)+chat(idx2)+small(P100) all co-resident; after the
+V100 sets: `qq: c & h` (daily, heavy-coding and agentic), `qw: w & h`, `max: b` (big splits both V100s), `fn: fl` (flash on Strata, both
+V100s; `cn` for coder-next was removed with it, ADR-0044). Verified 2026-07-02: coding(idx1)+chat(idx2)+small(P100) all co-resident; after the
 2026-07-22 swap `small` (MoE) used ~15.3 GB on the P100 (was ~7.7 GB as the 12B). Since the
 P100 died (2026-07-27) idx0 is the 12 GB Titan X stopgap and `small` is the dense 12B again
 (~6.3 GB weights; peak ~10.3 GB with heavy-coding's 2 × 32k slots). `small` answers
 immediately (Gemma reasoning disabled).
 
 **Gemma-4 note:** Gemma-4 is a **hybrid reasoning** model (thoughts land in `reasoning_content`).
-`small` sets `--reasoning-budget 0` to skip thinking for snappy chat; the comparison models
-`gemma-31b`/`gemma-26b` keep reasoning on. All use QAT UD-Q4_K_XL (unsloth) — 4-bit quality
-close to full precision. Our llama.cpp build (b11819; `LLM_ARCH_GEMMA4` has been there since at least b9850) supports them natively.
+`small` sets `--reasoning-budget 0` to skip thinking for snappy chat. The Gemma slots use QAT UD-Q4_K_XL (unsloth) — 4-bit quality
+close to full precision. Our llama.cpp build (b13237; `LLM_ARCH_GEMMA4` has been there since at least b9850) supports them natively.
 
 **Behavioural notes:** these are reasoning models — final answer is in `content`, chain-of-thought
 in `reasoning_content`; budget `max_tokens` generously (≥512) or `content` returns empty with
@@ -1356,9 +1363,9 @@ output tokens; **non-thinking** models don't, so their output cap can be smaller
 | `COPILOT_MODEL` | ctx-size | reasoning | `MAX_PROMPT_TOKENS` | `MAX_OUTPUT_TOKENS` | prompt+output |
 |-----------------|---------:|-----------|--------------------:|--------------------:|--------------:|
 | `coding`     | 163840 | yes | 114688 | 32768 | 147456 (~16k spare) |
-| `chat`       | 98304 | yes |  57344 | 24576 | 81920 (~16k spare) |
+| `chat`       | 196608 | yes | 147456 | 32768 | 180224 (~16k spare) |
 | `big`        | 262144 | yes | 163840 | 32768 | 196608 (~65k spare) |
-| `coder-next` | 262144 (131072/slot, `--parallel 2`) | **no** (agentic) | 98304 | 32768 | 131072 (fits 1 slot) |
+| `flash`      | 524288 (Strata) | yes (effort high) | 262144 | 32768 | 294912 (prompt capped for prefill time) |
 | `small`       | 32768 | **no** |  20480 |  8192 | 28672 (~4k spare) |
 | *(other)*    | — | — | 32768 | 8192 | conservative fallback |
 
@@ -1366,12 +1373,13 @@ Notes:
 - These are **ceilings for reliability, not "always use the max"** — long prompts prefill
   slowly on a single V100 (~790 t/s ≈ 2–3 min for a 128k prefill) and quality degrades well
   before the ctx limit. For snappier `coding` turns, drop the prompt cap (e.g. `65536`).
-- **`coder-next`** is the strongest agentic BYOK coder here: non-thinking (no wasted
-  reasoning tokens), 256k native ctx with cheap KV, ~77 t/s decode — but it splits across
-  **both** V100s and **preempts `coding`+`chat`** (like `big`), so it evicts the daily set.
-  It runs `--parallel 2` (so main agent + subagent don't thrash one KV slot), which makes each
-  slot **131072** ctx — hence the 98304+32768 budget fits a single slot. A prompt above ~131k
-  would exceed a slot and error/truncate.
+- **`flash`** is the long-running agentic BYOK coder here (it replaced `coder-next` on
+  2026-12-13, ADR-0044): Qwen3.8-Flash-Next 125B MoE on the Strata engine, reasoning (default
+  effort high; the `flash-low`/`flash-medium` BYOK entries or `flash@low` cut thinking), 512K ctx, ~70-95 t/s decode.
+  It splits across **both** V100s and **preempts `coding`+`chat`** (like `big`), with a ~90 s
+  cold load. Strata gets no throughput gain from concurrent requests, but its conversation cache
+  (4 slots of 16K+ tokens) keeps a main agent and a subagent from re-prefilling each other's
+  prefix. Prefill is ~900 tok/s at depth, so the prompt cap stays at 262144.
 - Any value exported in the environment overrides the per-model default, e.g.
   `COPILOT_MODEL=coding COPILOT_PROVIDER_MAX_PROMPT_TOKENS=65536 copilot-byok.sh`. In
   providers.json mode the override applies to the selected model and its effort entries.
@@ -1445,7 +1453,7 @@ right GPU, so no server-side change is needed — only the client picks the per-
      `model=Chat` and got `400 Invalid model name` (call `/v1/models` for the canonical ids:
      `coding`, `chat`, `small`, …). Name the BYOK models exactly as registered — all lowercase.
    - **Do NOT expose the `plan-build` MCP to a review/parallel session.** Its tools are
-     **serial** (blocking `_chat` calls) and the heavy ones swap `big`/`coder-next` onto
+     **serial** (blocking `_chat` calls) and the heavy ones swap `big`/`flash` onto
      **both V100s**, evicting the `coding`/`chat` models the review subagents are running on
      (the idx0-only guard is bypassed by the HTTP service's `PLAN_BUILD_CALLER_GPU=idx0`
      fallback). Symptom seen live: one reviewer stalled at ~2k generated tokens while its
@@ -1483,9 +1491,9 @@ client — including a Mac with no Python/`uv` — can use its tools with zero l
 - **`caller_gpu` over a shared endpoint:** the guard (see mcpo section) normally requires each
   call to report `caller_gpu` so a driver model can't evict itself. A shared HTTP service can't
   know each session's model, so the unit sets a service-wide default `PLAN_BUILD_CALLER_GPU=idx0`
-  — i.e. it assumes clients drive the idx0 `small` chat model, letting `big`/`coder-next` swap
+  — i.e. it assumes clients drive the idx0 `small` chat model, letting `big`/`flash` swap
   onto the V100s without evicting the caller. **If a BYOK session instead drives a V100 model**
-  (`coding`/`chat`/`big`/`coder-next`), use only the `fast_*` tools (they never evict the daily
+  (`coding`/`chat`/`big`/`flash`), use only the `fast_*` tools (they never evict the daily
   V100 set). Override the default with `PLAN_BUILD_CALLER_GPU` on the service.
 
 ### llama-swap-mode MCP (switch serving modes from a client)
@@ -1662,18 +1670,18 @@ without the flag uv re-syncs mcpo's venv to a stale lockfile on every start (see
 the **LiteLLM gateway** and do the heavy lifting on the V100s while the `small` chat model
 (idx0, never evicted) invokes them and relays output:
 `make_plan` (a reasoning model — default `big` — writes a detailed plan),
-`plan_and_build` (plan with `big`, then implement with `coder-next`), and
+`plan_and_build` (plan with `big`, then implement with `flash`), and
 `fast_plan_and_build` (the interactive path: plan with `chat` + implement with `coding` — the
 two daily V100 models that stay co-resident, so **no GPU swap**; may also be called from those
 V100 models, not just `small`), `fast_make_plan` / `fast_implement_spec` (the plan-only /
 implement-only halves of that fast path, using `chat` / `coding` respectively),
-`implement_spec` (implement a given spec directly with `coder-next`, no planning), and
+`implement_spec` (implement a given spec directly with `flash`, no planning), and
 `reset_models` (the "done" call: warm the default V100 models — `coding`+`chat`,
-`PLAN_BUILD_DEFAULT_MODELS` — back onto the cards, evicting any `big`/`coder-next` left
+`PLAN_BUILD_DEFAULT_MODELS` — back onto the cards, evicting any `big`/`flash` left
 resident). Planner
-(`big`/`chat`/`small`) and coder are overridable per call. Because `big` and `coder-next`
+(`big`/`chat`/`small`) and coder are overridable per call. Because `big` and `flash`
 both need the two V100s, a `plan_and_build` call swaps `big` in (evicting coding+chat), then
-`coder-next` in (evicting `big`); `small` stays resident so the chat keeps responding. **So it
+`flash` in (evicting `big`, ~90 s load); `small` stays resident so the chat keeps responding. **So it
 must only be called from an idx0-exclusive model** — a V100 caller (coding/chat/big) would
 evict *itself* mid-call and break the conversation. The tool can't see its caller through the
 MCP protocol, so it takes a **`caller_gpu`** arg the model reports (via its system prompt) and
@@ -1689,8 +1697,11 @@ needs container networking + the gateway key:** the mcpo service adds
 `{**os.environ, **cfg.env}` to the stdio child,
 so `LITELLM_MASTER_KEY` reaches the tool via inherited env — **no secret in the git-tracked
 config.json**. `big` planning can take several minutes (deep reasoning) plus GPU swaps;
-`PLAN_BUILD_TIMEOUT` (default 1800s) bounds the HTTP call. Verified live 2026-07-04:
-`POST /plan-build/implement_spec` → code from `coder-next` in ~60s (incl. GPU swap).
+`PLAN_BUILD_TIMEOUT` (default 1800s) bounds each HTTP call. Implementation calls get
+`PLAN_BUILD_IMPL_MAX_TOKENS` (default 65536) because the coders reason before writing code;
+a truncated plan or implementation is flagged in the output. Verified live 2026-12-13:
+`implement_spec` on `flash` (cold load included) returned a 17 KB single-file CLI in 443 s
+using 28.9k completion tokens (the old 8000-token cap would have cut it off mid-thinking).
 The same script also serves these tools over **streamable-http on `:9100`** for the Copilot
 CLI (`PLAN_BUILD_TRANSPORT=streamable-http`) — see [plan-build MCP over HTTP](#plan-build-mcp-over-http-for-copilot-byok).
 
@@ -1756,8 +1767,7 @@ GPU that instance needs, then runs the generation. `comfyui-open` and `comfyui-q
 hook unloads **only** the model(s) squatting on its card via llama-swap's per-model endpoint
 (`POST /api/models/unload/<model>`). The idx1 instances keep `chat` (idx2) and `small` (idx0)
 resident, so family chat stays responsive during image gen. Models to keep are set per unit by the
-`FREE_GPU_KEEP` env (code default `chat,small`; the idx1 units also keep `gemma-26b` and
-`small-uncensored`). Everything else running (`coding`, or a split `big`/`coder-next`) is evicted
+`FREE_GPU_KEEP` env (code default `chat,small`; the idx1 units also keep `small-uncensored`). Everything else running (`coding`, or a split `big`) is evicted
 and reloads on demand. It triggers **only on generate**, not on page loads. Configurable via
 `LLAMASWAP_URL` + `FREE_GPU_KEEP` env in the unit. Verified: with `coding` resident
 (idx1 = 32.1 GB), a queued run auto-unloaded **only** `coding` (chat/small untouched) — log shows
@@ -2406,7 +2416,7 @@ Build the CPU encoder from the llama.cpp commit pinned in Strata's `setup.py` (`
 
 ### Production `flash` model (ADR-0033, 2026-10-25)
 `flash` is a llama-swap model (Strata, `config/strata/flash.json`) behind LiteLLM `:4000`. Matrix set `fn` makes it exclusive with
-`coding`/`chat`/`big`/`coder-next`/gemmas on idx1+idx2 (`small` on idx0 coexists). Select it by requesting `flash` or
+`coding`/`chat`/`big`/gemmas on idx1+idx2 (`small` on idx0 coexists). Select it by requesting `flash` or
 `scripts/llama-swap-mode.py set flash`; `set daily` returns the trio. Cold load about 90 s. Log: `var/strata/flash.log`.
 
 ## Self-hosted GitHub Actions runner (ADR-0039)

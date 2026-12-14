@@ -2,7 +2,8 @@
 # LiteLLM runs with network_mode: host, so 127.0.0.1 = the host, where llama-swap
 # listens. llama-swap is default-allow on localhost; api_key here is a placeholder.
 #
-# Exposed model names match llama-swap's IDs so clients see coding/chat/big.
+# Exposed model names match llama-swap's IDs so clients see coding/chat/big
+# (plus the virtual qwen4-high and v100-auto, rewritten by custom_hooks.py).
 
 model_list:
   - model_name: coding
@@ -11,6 +12,13 @@ model_list:
       api_base: http://127.0.0.1:9090/v1
       api_key: "sk-llama-swap-local"
   - model_name: chat
+    litellm_params:
+      model: openai/chat
+      api_base: http://127.0.0.1:9090/v1
+      api_key: "sk-llama-swap-local"
+  # Virtual model: `chat` (Qwen4-35B-A3B, pinned to effort low) at effort high.
+  # custom_hooks.py rewrites it to chat@high (_EFFORT_ALIASES); fallback: plain chat.
+  - model_name: qwen4-high
     litellm_params:
       model: openai/chat
       api_base: http://127.0.0.1:9090/v1
@@ -27,24 +35,9 @@ model_list:
       model: openai/big
       api_base: http://127.0.0.1:9090/v1
       api_key: "sk-llama-swap-local"
-  - model_name: coder-next
-    litellm_params:
-      model: openai/coder-next
-      api_base: http://127.0.0.1:9090/v1
-      api_key: "sk-llama-swap-local"
   - model_name: small
     litellm_params:
       model: openai/small
-      api_base: http://127.0.0.1:9090/v1
-      api_key: "sk-llama-swap-local"
-  - model_name: gemma-31b
-    litellm_params:
-      model: openai/gemma-31b
-      api_base: http://127.0.0.1:9090/v1
-      api_key: "sk-llama-swap-local"
-  - model_name: gemma-26b
-    litellm_params:
-      model: openai/gemma-26b
       api_base: http://127.0.0.1:9090/v1
       api_key: "sk-llama-swap-local"
   - model_name: chat-uncensored-q6

@@ -10,7 +10,7 @@ desktop app so subagents and parallel work land on **different GPUs**. Verified 
 | BYOK id | Model | GPU | Character |
 | --- | --- | --- | --- |
 | `coding` | Qwen3.6-27B (dense, Q6_K) | V100 idx1 | Best overall output, but **slowest** (dense 27B) — reserve for the driver + quality-critical reasoning |
-| `chat` | Qwen3.6-35B-A3B (MoE) | V100 idx2 | Near-`coding` quality but **much faster** (MoE, ~3B active params) — ideal for high-volume/parallel review + second-opinion |
+| `chat` | Qwen4-35B-A3B (MoE; Qwen3.6-35B-A3B before 2026-12-13) | V100 idx2 | Near-`coding` quality but **much faster** (MoE, ~3B active params) — ideal for high-volume/parallel review + second-opinion |
 | `small` | Gemma-4-12B | P100 idx0 | Cheapest card, always warm — noisy explore + command-running |
 
 > **Throughput note (measured live 2026-07-18):** in a two-agent parallel run, the `chat`
@@ -110,7 +110,7 @@ UPS is why the server was moved off it.)
 
 - **Exact lowercase model ids** — LiteLLM is case-sensitive; `Chat` → `400 Invalid model name`.
 - **Do NOT expose the `plan-build` MCP to a review/multi-subagent session.** Its tools are
-  serial (blocking calls) and the heavy ones swap `big`/`coder-next` onto **both V100s**,
+  serial (blocking calls) and the heavy ones swap `big`/`flash` onto **both V100s**,
   evicting the `coding`/`chat` models the subagents run on (the idx0-only guard is bypassed
   by the HTTP service's `PLAN_BUILD_CALLER_GPU=idx0` fallback). Symptom: a reviewer stalls
   at ~2k generated tokens as its model is evicted mid-flight. Turn plan-build off for these

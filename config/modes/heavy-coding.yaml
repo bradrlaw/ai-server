@@ -6,15 +6,17 @@
 #     overridden here: it inherits base (single slot, full 160k ctx, MTP on) for
 #     the human-driven, long-context session — single-stream is exactly where
 #     MTP's decode speedup helps most.
-#   * SUB-AGENT WORKER POOLS -> `chat` (Qwen3.6-35B-A3B MoE, idx2) and `small`
+#   * SUB-AGENT WORKER POOLS -> `chat` (Qwen4-35B-A3B MoE, idx2) and `small`
 #     (dense Gemma-4-12B, Titan X idx0) get several parallel slots so many
 #     delegated sub-agents run concurrently instead of serializing behind one slot.
 #
-# Why chat P=4 (not 8): the 2026-07-21 sweep showed chat scales to 194 tok/s @
-# P=8, but --parallel splits the 131k ctx across slots, so P=8 = 16.4k/slot (too
-# tight for a sub-agent that must read code) vs P=4 = 32.8k/slot @ ~155 tok/s —
-# the better balance.
-# Why MTP OFF for the pool: on this build MTP doesn't scale with --parallel. With
+# Why chat P=4 (not 8): the 2026-07-21 sweep (then Qwen3.6-35B-A3B) showed chat
+# scales to 194 tok/s @ P=8, but --parallel splits the 131k ctx across slots, so
+# P=8 = 16.4k/slot (too tight for a sub-agent that must read code) vs P=4 =
+# 32.8k/slot @ ~155 tok/s — the better balance. Qwen4 fit test 2026-12-13 (all 4
+# slots filled with ~29k-token prompts at once): peak 26.5 of 32 GB on idx2.
+# Why MTP OFF for the pool: on b9850 MTP didn't scale with --parallel (not
+# re-measured on b13237 / Qwen4). With
 # MTP chat stays at ~115-125 tok/s total however many slots are busy (2026-08-24
 # sweep, P=1..8); without it P=4 gives ~85 (1 busy) / ~123 (2) / ~155 (4+). MTP
 # only wins while a single sub-agent is busy. The pool still loads the base NVMe

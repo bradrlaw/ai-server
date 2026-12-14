@@ -46,9 +46,10 @@ FENCE = re.compile(r"```(\w+)?\s*\n(.*?)```", re.DOTALL)
 # with that script (and config/llama-swap.base.yaml) if ctx-sizes change.
 TOKEN_BUDGETS = {
     "coding":     (114688, 32768),
-    "chat":       (57344, 24576),
+    "chat":       (147456, 32768),
     "big":        (163840, 32768),
-    "coder-next": (98304, 32768),
+    "flash":      (262144, 32768),
+    "coder-next": (98304, 32768),   # retired 2026-12-13 (ADR-0044); for re-runs from cold weights
     "small":      (20480, 8192),
 }
 DEFAULT_BUDGET = (32768, 8192)
@@ -106,7 +107,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--test", required=True, help="evals/<test> directory name")
     ap.add_argument("--model", default="coding",
-                    help="BYOK model id / COPILOT_MODEL (coding|chat|big|coder-next|small)")
+                    help="BYOK model id / COPILOT_MODEL (coding|chat|big|flash|small)")
     ap.add_argument("--label", default=None, help="output label (default <model>-copilot)")
     ap.add_argument("--ext", default="html", help="expected output file extension")
     ap.add_argument("--base-url", default="http://127.0.0.1:4000/v1",

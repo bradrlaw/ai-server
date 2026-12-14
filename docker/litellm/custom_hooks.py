@@ -32,7 +32,10 @@ False`` so the task is answered directly, with no thinking phase. This keeps
 tasks on the user's chosen model (no task-model routing, no model swap) and
 preserves all Open WebUI features — it only removes the wasteful reasoning on
 these throwaway prompts. The kwarg is a harmless no-op for non-Qwen templates
-(Jinja ignores unused context variables).
+(Jinja ignores unused context variables). Whenever ``enable_thinking`` ends up
+false (task or caller), the hook also sends ``reasoning_effort: "none"`` so a
+server-pinned effort is dropped: Qwen4's template rejects ``enable_thinking=false``
+with any effort but ``off`` (ADR-0042).
 
 sanitize_schemas_for_llama_grammar
 ----------------------------------
@@ -101,6 +104,11 @@ forwards it; llama.cpp and Strata honour it, ``none`` turns thinking off):
 * header ``X-AIServer-Reasoning: passthrough``: a body ``reasoning_effort`` is
   kept (Copilot CLI ``--reasoning-effort``). Without the header it is dropped as
   before, so Open WebUI, Hermes and OpenClaw can't override the pinned defaults.
+
+Virtual models in ``_EFFORT_ALIASES`` (``qwen4-high``: the ``chat`` deployment,
+whose slot is pinned to low) get their effort when neither of the above sets
+one. That effort is only a default: a thinking-off request (Open WebUI task,
+``enable_thinking: false``) still turns thinking off instead of conflicting.
 """
 
 import asyncio
@@ -254,6 +262,8 @@ def _is_owui_task(messages):
 # reasoning_effort for our openai/<local> models, so honour it only on explicit opt-in.
 _EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
 _EFFORT_HEADER = "x-aiserver-reasoning"
+# Virtual model -> default effort. Its model_list deployment names the real slot.
+_EFFORT_ALIASES = {"qwen4-high": "high"}
 
 
 def _request_headers(data):
@@ -265,22 +275,52 @@ def _request_headers(data):
 def _apply_reasoning_effort(data):
     """`<model>@<effort>` (e.g. flash@low) selects <model> with that effort. Otherwise a
     caller-sent reasoning_effort is kept only when the request carries
-    `X-AIServer-Reasoning: passthrough`; without it the field is dropped as before."""
+    `X-AIServer-Reasoning: passthrough`; without it the field is dropped as before.
+    Failing both, a virtual model in _EFFORT_ALIASES gets its default effort.
+    Returns True when the effort applied is only that default."""
     model = data.get("model")
     effort = None
     if isinstance(model, str) and "@" in model:
         base, _, suffix = model.rpartition("@")
         if base and suffix in _EFFORTS:
             data["model"], effort = base, suffix
+    if effort is None and str(_request_headers(data).get(_EFFORT_HEADER, "")).lower() == "passthrough":
+        if data.get("reasoning_effort") in _EFFORTS:
+            effort = data["reasoning_effort"]
+    is_default = False
     if effort is None:
-        if str(_request_headers(data).get(_EFFORT_HEADER, "")).lower() != "passthrough":
-            return
-        effort = data.get("reasoning_effort")
-        if effort not in _EFFORTS:
-            return
+        effort = _EFFORT_ALIASES.get(data.get("model"))
+        if effort is None:
+            return False
+        is_default = True
     data["reasoning_effort"] = effort
     allowed = data.get("allowed_openai_params")
     allowed = list(allowed) if isinstance(allowed, list) else []
+    if "reasoning_effort" not in allowed:
+        allowed.append("reasoning_effort")
+    data["allowed_openai_params"] = allowed
+    return is_default
+
+
+def _align_effort_with_thinking_off(data, default_effort=False):
+    """enable_thinking=false plus a pinned effort (chat's --reasoning-effort low) makes
+    Qwen4's template raise "Conflicting thinking settings" (HTTP 500). A body
+    reasoning_effort "none" makes llama-server drop the pinned effort; other
+    templates just lose an unused kwarg. default_effort: the body effort is only a
+    virtual model's default, so thinking-off wins over it."""
+    kwargs = data.get("chat_template_kwargs")
+    if not (isinstance(kwargs, dict) and kwargs.get("enable_thinking") is False):
+        return
+    allowed = data.get("allowed_openai_params")
+    allowed = list(allowed) if isinstance(allowed, list) else []
+    # A body effort only reaches the server if allowed (else drop_params strips it).
+    if (
+        not default_effort
+        and "reasoning_effort" in allowed
+        and data.get("reasoning_effort") not in (None, "none", "off")
+    ):
+        return  # explicit caller conflict: leave it for the server to report
+    data["reasoning_effort"] = "none"
     if "reasoning_effort" not in allowed:
         allowed.append("reasoning_effort")
     data["allowed_openai_params"] = allowed
@@ -293,8 +333,9 @@ class AIServerHooks(CustomLogger):
                 data["model"] = await asyncio.to_thread(_pick_v100_model)
         except Exception:
             data["model"] = "big"
+        default_effort = False
         try:
-            _apply_reasoning_effort(data)
+            default_effort = _apply_reasoning_effort(data)
         except Exception:
             pass
         try:
@@ -318,6 +359,7 @@ class AIServerHooks(CustomLogger):
                 # Don't override an explicit caller-provided value.
                 kwargs.setdefault("enable_thinking", False)
                 data["chat_template_kwargs"] = kwargs
+            _align_effort_with_thinking_off(data, default_effort)
         except Exception:
             # Never break a request from a sanitizer bug — fall through untouched.
             pass

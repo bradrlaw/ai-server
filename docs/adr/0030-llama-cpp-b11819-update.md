@@ -1,6 +1,6 @@
 # ADR-0030: Update llama.cpp from b9850 to b11819
 
-- **Status:** Accepted
+- **Status:** Superseded by [ADR-0043](0043-llama-cpp-b13237-update.md) (b13237, 2026-12-13). b11819 is kept as `build.b11819-golden/`.
 - **Date:** 2026-10-22
 - **Deciders:** @bradrlaw (+ Copilot CLI)
 - **Related:** [ADR-0014](0014-p100-fast-fp16-carveout.md) (the P100 carveout patch is still
