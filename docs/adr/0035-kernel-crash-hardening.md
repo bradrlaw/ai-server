@@ -63,3 +63,24 @@ Decision: launch all three ComfyUI instances (`comfyui-open`, `comfyui-secure`, 
 
 Follow-ups, in order: watch for recurrences; upgrade the kernel (6.8.0-151 is available) via the ADR-0040
 procedure; run memtest86+ once to rule out RAM. If it recurs with ComfyUI unpinned, look at Strata's pinned pool next.
+
+## Addendum 2026-12-14: RAM flips bits with XMP on; XMP disabled
+While verifying a model download ([ADR-0047](0047-chat-uncensored-qwen4-heretic-v3.md)), a tensor diff gave
+different answers on each run. A userspace copy test then showed the RAM itself was corrupting data:
+
+| Setting | Test | Result |
+|---|---|---|
+| XMP on | 64 MiB `memcpy` copies, 2 min | about 55 of 3008 copies corrupted, each a single flipped bit 5 (xor 0x20) in one byte; seen on cores 0, 4 and 9; CPU at 43 °C |
+| XMP off (owner, BIOS, 2026-12-14) | same test, 120 s + 300 s | 0 corrupted in 356 GiB copied |
+
+That is roughly one flip per 1.3–6 GB copied. `sha256sum` and plain `read()` happened to stay stable, but mmap copies did not.
+
+- **This is a likely contributor to the panics above.** The board has no ECC, so a flipped bit in a page-list
+  pointer or flag shows up as exactly this kind of mm oops. The pinned-memory change still stands.
+- **Decision:** keep XMP off. The RAM runs at its JEDEC default speed.
+- **Check:** `scripts/memcpy-bitflip-check.py [seconds] [buffers]` (no sudo; exit 1 on any corrupted copy). Run it after
+  any BIOS or RAM change.
+- **Follow-ups:**
+  - Run memtest86+ for a full pass even with XMP off.
+  - Files written or downloaded while XMP was on may hold silent flips. Re-check model files against their
+    Hugging Face sha256 before trusting them. The stock Qwen4-35B-A3B shards and the Heretic v3 shard were re-checked and are good.

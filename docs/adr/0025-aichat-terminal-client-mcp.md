@@ -90,3 +90,6 @@ not touch `comfyui-mcp-secure`, so the daily deep-idle cycle leaves the bridge a
 - **A more reliable tool-calling model as default** (e.g. `coding`) — rejected; the
   owner wanted the uncensored chat slot as default, and once tools are actually
   attached the uncensored model emits correct native tool calls.
+
+## Later changes
+- 2026-12-14: the default model is now `chat-uncensored` (Qwen4-35B-A3B Heretic v3, ADR-0047); `chat-uncensored-q6` is retired.

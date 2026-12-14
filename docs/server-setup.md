@@ -277,7 +277,8 @@ less fragile and engines independently upgradable.
    `grep -rn '<dir-or-file>' config/ scripts/` first and update every hit in the same change.
    No served slot loads from `cold/` today (`coder-next` did until it was retired for `flash`,
    ADR-0044; its weights stay in `cold/qwen3-coder-next`); the served slots (`coding`+`chat`+`small`,
-   `flash`, uncensored-heretic, etc.) stay on the hot NVMe tier.
+   `flash`, `chat-uncensored`, etc.) stay on the hot NVMe tier. The retired Qwen3.6
+   `chat-uncensored-q6` weights moved to `cold/qwen3.6-35b-a3b` (ADR-0047).
 
 ---
 
@@ -1181,6 +1182,7 @@ Install/update: `sudo /srv/ai/scripts/install-llama-swap-service.sh`.
 | `chat`   | Qwen4-35B-A3B **UD-Q4_K_XL + MTP** (Q8_0 engram in host RAM) | idx2 | 196608 | ~30.8 GB (q8_0 KV, MTP self-spec), effort low; alias `qwen4` |
 | `big`    | Qwen3.8-27B **UD-Q8_K_XL + MTP** (split) | idx1+idx2   | 262144 | ~51 GB (23+28), f16 KV, ttl 300s |
 | `small`   | **Qwen4-35B-A3B** UD-Q4_K_XL, routed experts in host RAM (`--cpu-moe`) | idx0 (Titan X) + RAM | 131072 | ~6.9 GB VRAM, always-on, `--reasoning-budget 0` (thinking off), no MTP (crashes on Maxwell). ~25 t/s decode, ~240 t/s prefill; shares `chat`'s weight files. Was Gemma-4-12B dense (32k) until 2026-12-14 (ADR-0046) |
+| `chat-uncensored` | Qwen4-35B-A3B **Heretic v3 UD-Q4_K_XL + MTP** (shard 2 + engram + mmproj shared with `chat`) | idx1 | 196608 | ~30.8 GB, same flags as `chat`; evicts `coding` (set `qw`). Replaced the Qwen3.6 heretic Q6 `chat-uncensored-q6` 2026-12-14 (ADR-0047) |
 
 The Gemma comparison slots `gemma-31b` (Gemma-4-31B) and `gemma-26b` (Gemma-4-26B-A4B MoE)
 were retired 2026-12-13 (ADR-0045). The 31B weights moved to `models/cold/gemma-4-31b`; the 26B
@@ -1200,13 +1202,14 @@ the short name (`chat`, `coding`, …) so the plan-build MCP tool, llama-swap ro
 | `big`              | `big (Qwen3.8-27B UD-Q8_K_XL)` |
 | `flash`            | `flash (Qwen3.8-Flash-Next 125B MoE)` |
 | `small`            | `small (Qwen4-35B-A3B, Titan X)` |
+| `chat-uncensored`  | `chat-uncensored (Qwen4-35B-A3B Heretic v3)` |
 
 (The `plan-build` MCP tool carries the same labels in its output bylines/param hints via its
 `MODEL_LABELS` map — keep the two in sync if a model is swapped.)
 
 **Routing = matrix (3 cards).** The idx0 slot `(f | fu)` (`small` or `small-uncensored`) is in
 every set, so it's never evicted by V100 traffic and runs CONCURRENTLY with the V100 models.
-V100 sets: `qq: c & h` (daily, heavy-coding and agentic), `qw: w & h`, `max: b` (big splits both V100s), `fn: fl` (flash on Strata, both
+V100 sets: `qq: c & h` (daily, heavy-coding and agentic), `qw: w & h` (`chat-uncensored` on idx1 + `chat`), `max: b` (big splits both V100s), `fn: fl` (flash on Strata, both
 V100s; `cn` for coder-next was removed with it, ADR-0044). Verified 2026-07-02: coding(idx1)+chat(idx2)+small(P100) all co-resident; after the
 2026-07-22 swap `small` (MoE) used ~15.3 GB on the P100 (was ~7.7 GB as the 12B). Since the
 P100 died (2026-07-27) idx0 is the 12 GB Titan X stopgap. `small` was the dense 12B until
@@ -1369,6 +1372,7 @@ output tokens; **non-thinking** models don't, so their output cap can be smaller
 | `flash`      | 524288 (Strata) | yes (effort high) | 262144 | 32768 | 294912 (prompt capped for prefill time) |
 | `small`      | 131072 | **no** | 118784 |  8192 | 126976 (~4k spare; prefill ~240 t/s, ADR-0046) |
 | `small-uncensored` | 32768 | yes | 20480 | 8192 | 28672 (~4k spare) |
+| `chat-uncensored` | 196608 | yes | 147456 | 32768 | 180224 (~16k spare; same layout as `chat`, ADR-0047) |
 | *(other)*    | — | — | 32768 | 8192 | conservative fallback |
 
 Notes:
@@ -1922,7 +1926,7 @@ client is **local & gitignored**. Upstream pieces are all **sigoden / MIT**:
 
 - **Binaries:** `~/.local/bin/{aichat,argc}` (static musl, no sudo/cargo needed).
 - **Config:** `~/.config/aichat/config.yaml` (perms `600`) — points at LiteLLM
-  `:4000`, lists all served models, default model `aiserver:chat-uncensored-q6`,
+  `:4000`, lists all served models, default model `aiserver:chat-uncensored`,
   `save: false` (no transcript logging). Template: `config/aichat/config.example.yaml`
   (replace the `api_key` placeholder with `LITELLM_MASTER_KEY` from `docker/.env`).
 - **Default role:** `~/.config/aichat/roles/default.md` (from
