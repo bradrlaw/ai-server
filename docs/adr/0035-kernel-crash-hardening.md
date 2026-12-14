@@ -42,3 +42,24 @@ Bad RAM is not ruled out, but this is the first crash in about 4 months. EDAC re
 - If it recurs with MGLRU off: run memtest86+ / `memtester`, check `edac-util -s` and `ras-mc-ctl --errors`,
   and look at a newer 6.8.0-1xx kernel (mind the matching NVIDIA module build).
 - kdump is not installed; pstore only keeps a short log tail.
+
+## Addendum 2026-12-12: recurrences with MGLRU off; ComfyUI pinned memory disabled
+MGLRU-off did not stop it. Three more memory-management faults on 6.8.0-136, all read from `efi_pstore`:
+
+| When (UTC) | Context | Fault |
+|---|---|---|
+| 2026-11-23 11:18 | `flash` (Strata) loading its pack | `BUG: Bad page state` (free page still flagged `lru`) in a page-cache readahead allocation; non-fatal, went unnoticed |
+| 2026-12-11 09:12 | `comfyui-secure` mid-batch (Krea2 edit, models swapped each job) | `kcompactd0` oops in `free_pcppages_bulk`, write to `0x00000000ffffffff` -> panic |
+| 2026-12-12 04:59 | `comfyui-secure` loading MiniMax-H3 (21.6 GB) + 2 LoRAs | `kswapd0` oops in `isolate_lru_folios`, write to `0x00000001ffffffff` -> panic |
+
+Temperatures were normal in each case. Both panics wrote through a page-list pointer replaced by the same
+structured value (low 32 bits all ones), not a random single-bit flip, so a software page lifetime bug
+(use-after-free or double free of a page) is more likely than bad RAM. The common factor is heavy NVIDIA-pinned host memory
+under memory pressure: Strata pins about 72 GB, and ComfyUI 0.30.1 logs `Enabled pinned memory 115836` (MB) and pins
+weights for async offload on every model load or swap. Pinning goes through the proprietary (tainted) driver.
+
+Decision: launch all three ComfyUI instances (`comfyui-open`, `comfyui-secure`, `comfyui-qwen`) with
+`--disable-pinned-memory`. Cost: somewhat slower RAM-to-VRAM model swaps; no effect on sampling speed once loaded.
+
+Follow-ups, in order: watch for recurrences; upgrade the kernel (6.8.0-151 is available) via the ADR-0040
+procedure; run memtest86+ once to rule out RAM. If it recurs with ComfyUI unpinned, look at Strata's pinned pool next.
