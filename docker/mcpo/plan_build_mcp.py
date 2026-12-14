@@ -125,7 +125,7 @@ def _gpu_guard(
 # "coding", ...) are never confused with each other. Keep these, and the model names
 # in the tool docstrings below, in sync with config/llama-swap.base.yaml.
 MODEL_LABELS = {
-    "small": "Gemma-4-12B, idx0",
+    "small": "Qwen4-35B-A3B (experts in RAM), idx0",
     "coding": "Qwen3.8-27B",
     "chat": "Qwen4-35B-A3B MoE",
     "big": "Qwen3.8-27B UD-Q8_K_XL",
@@ -220,8 +220,8 @@ def make_plan(task: str, caller_gpu: str = "", planner_model: str = "big") -> st
             caller. Always pass this.
         planner_model: Model that writes the plan. 'big' (default, Qwen3.8-27B
             UD-Q8_K_XL, highest precision, slower) or 'chat' (Qwen4-35B-A3B MoE,
-            reasoning, faster) on the V100s, or 'small' (Gemma-4-12B on idx0,
-            quickest, weaker plans, no GPU swap).
+            reasoning, faster) on the V100s, or 'small' (Qwen4-35B-A3B on idx0,
+            no thinking, ~25 t/s, weaker plans, no GPU swap).
 
     Returns:
         Markdown plan.
@@ -264,8 +264,8 @@ def plan_and_build(
             caller. Always pass this.
         planner_model: Model that writes the plan. Default 'big' (Qwen3.8-27B
             UD-Q8_K_XL, highest precision). Alternatives: 'chat' (Qwen4-35B-A3B MoE,
-            faster reasoning) or 'small' (Gemma-4-12B, idx0,
-            quickest, no GPU swap).
+            faster reasoning) or 'small' (Qwen4-35B-A3B, idx0,
+            no thinking, ~25 t/s, no GPU swap).
         coder_model: Coding model that implements the plan. Default 'flash'
             (Qwen3.8-Flash-Next 125B MoE, reasoning, ~90 s load onto both V100s).
 

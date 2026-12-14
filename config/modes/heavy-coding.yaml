@@ -22,15 +22,12 @@
 # only wins while a single sub-agent is busy. The pool still loads the base NVMe
 # file (its embedded MTP head just sits unused, ~0.7 GB) — this used to point at
 # a non-MTP copy on the HDD cold tier, so every switch spent ~2.5 min loading it.
-# `small` runs P=2 at ctx 65536 = 32k/slot, the same per-request window as daily,
-# because clients size prompts for 32k (OpenClaw/pi contextWindow, Copilot BYOK,
-# Open WebUI's Small with ~14k tokens of tool schemas attached — at 12k/slot that
-# overflowed). It used to be 24576 (12k/slot), a cap sized for the 26B MoE on the
-# 16 GB P100. The dense 12B on the 12 GB Titan X has room: only its 8 global-
-# attention layers grow with ctx (measured ~12 KiB/token). Fit test 2026-10-15 (both
-# slots filled with 32.7k-token prompts at once): idle 10075 MiB, peak 10308 of
-# 12288 MiB (~1.9 GB free). If `small` goes back to the MoE on a 16 GB card, drop
-# ctx_size back to 24576 (the MoE OOMed at 48k+ even at P=1).
+# `small` runs P=2 at ctx 262144 = 128k/slot, the same per-request window as daily.
+# Since 2026-12-14 (ADR-0046) `small` is Qwen4-35B-A3B with its routed experts in
+# host RAM, so only attention/shared weights, KV and the mmproj use the 12 GB Titan X:
+# 9.1 GB at 262144 P=2 (two 14.5k-token prompts). Two busy slots decode ~19 t/s each
+# (37 t/s total); prefill is ~240 t/s, so huge prompts are slow even though they fit.
+# (Before: dense Gemma-4-12B, 65536 = 32k/slot, peak 10.3 GB.)
 # concurrencyLimit is raised so many sub-agents don't hit llama-swap's default
 # limit of 10 (which returns HTTP 429).
 #
@@ -43,7 +40,7 @@ name: heavy-coding
 label: "Heavy coding (interactive + sub-agent pools)"
 description: >
   Primary interactive coding on `coding` (full 160k MTP ctx, single slot) with
-  parallel sub-agent worker pools on `chat` (P=4, 32k/slot) and `small` (P=2, 32k/slot).
+  parallel sub-agent worker pools on `chat` (P=4, 32k/slot) and `small` (P=2, 128k/slot).
 # No `model:` overrides: pools inherit the base (NVMe) model files, so a model
 # migration in the base can't leave a mode serving a stale file.
 overrides:
@@ -54,9 +51,9 @@ overrides:
     spec: none    # MTP off for the batched sub-agent pool (see above)
   small:
     parallel: 2
-    ctx_size: 65536   # 65536 / 2 = 32k/slot (dense 12B on the Titan X; 24576 for the MoE on a 16 GB card)
+    ctx_size: 262144  # 262144 / 2 = 128k/slot, same window as daily (Qwen4 with experts in RAM: 9.1 GB)
     concurrencyLimit: 8
-    spec: none   # no-op while the Titan X stopgap runs `small` without a draft; keeps the pool draft-free if it returns
+    spec: none   # no-op: `small` has no MTP draft on the Maxwell Titan X; keeps the pool draft-free if it ever gets one
 # Warm all three so the primary + both worker pools are ready immediately.
 preload:
   - coding

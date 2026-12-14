@@ -43,7 +43,8 @@ BASE_URL="${AISERVER_BASE_URL:-${COPILOT_PROVIDER_BASE_URL:-http://127.0.0.1:400
 #     chat       196608  reasoning  (Qwen4-35B-A3B UD-Q4_K_XL + MTP, idx2, vision; effort low; ADR-0042)
 #     big        262144  reasoning  (Qwen3.8-27B UD-Q8_K_XL + MTP, dual-V100, q8 KV)
 #     flash      524288  reasoning  (Qwen3.8-Flash-Next 125B MoE on Strata, 512K, vision; ADR-0033)
-#     small      32768   NON-thinking (Gemma-4-12B dense on the idx0 Titan X stopgap; small-uncensored same)
+#     small      131072  NON-thinking (Qwen4-35B-A3B, experts in host RAM, idx0 Titan X; ~25 t/s, ~240 t/s prefill; ADR-0046)
+#     small-uncensored 32768 reasoning (Gemma-4-12B uncensored, idx0 Titan X)
 #     chat-uncensored-q6   131072  (uncensored chat)
 budget_for() {
   case "$1" in
@@ -56,7 +57,8 @@ budget_for() {
   # COPILOT_PROVIDER_MAX_PROMPT_TOKENS (up to ~450000) for deliberate long-context work.
   flash)      def_prompt=262144; def_output=32768 ;;
   chat-uncensored-q6) def_prompt=81920; def_output=16384 ;;   # ctx 131072, light thinking
-  small|small-uncensored) def_prompt=20480;  def_output=8192  ;;   # dense 12B on Titan X, ctx 32768 (20480+8192, ~4k spare)
+  small)      def_prompt=118784; def_output=8192  ;;   # 126976 <= 131072 (~4k spare); prefill ~240 t/s, so a cold 100k prompt takes ~7 min
+  small-uncensored) def_prompt=20480;  def_output=8192  ;;   # Gemma 12B on Titan X, ctx 32768 (20480+8192, ~4k spare)
   *)          def_prompt=32768;  def_output=8192  ;;  # conservative fallback for unlisted models
   esac
 }
@@ -66,8 +68,8 @@ budget_for() {
 # driver so it executes on a SEPARATE GPU in parallel (no contention/eviction):
 #     driver (COPILOT_MODEL, default 'coding') -> V100 idx1   (with COPILOT_MODEL=flash the driver
 #     occupies both V100s; 'small' on idx0 still coexists, so the search subagent setting is unchanged)
-#     explore/search subagent  -> 'small' (Gemma-4-12B dense) on the Titan X (idx0), always warm
-# The P100 is on a different card from every V100 driver, so the driver keeps
+#     explore/search subagent  -> 'small' (Qwen4-35B-A3B, experts in RAM) on the Titan X (idx0), always warm
+# The Titan X (idx0) is on a different card from every V100 driver, so the driver keeps
 # reasoning while explores run in parallel with zero cold-start (small keeper thread).
 # Override with SEARCH_SUBAGENT_MODEL=<id>; set it EMPTY to inherit the driver.
 #

@@ -243,3 +243,10 @@ through the Open WebUI API:
 
 `small-uncensored` was left as the owner set it up. A copy of the full model table taken
 before the change is kept outside the repo.
+
+## Addendum 2026-12-14: `small` is Qwen4-35B-A3B with experts in RAM
+`small` on the Titan X is now Qwen4-35B-A3B with all routed experts in host RAM (`--cpu-moe`): about
+25 t/s against Gemma-4-12B's 19, at 128k ctx. See [ADR-0046](0046-small-qwen4-experts-in-ram.md).
+That supersedes this ADR's plan to restore the Gemma-4-26B-A4B MoE when a 16 GB+ card returns. With
+such a card, keep Qwen4 and move expert layers back onto the GPU instead. `small-uncensored`
+is still Gemma-4-12B.

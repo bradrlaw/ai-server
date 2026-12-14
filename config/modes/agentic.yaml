@@ -23,10 +23,9 @@
 #     per task; gemma-26b 8.1/min because it thought ~1150 tokens per task.
 #     Peak 29.9 of 32 GB with all 8 slots holding 20k-token prompts. Tool-call
 #     suite 42/45 (gemma-26b 43/45), 1.6 s vs 3.0 s per call.
-#   * `small` (dense Gemma-4-12B, Titan X idx0) -> P=2 at ctx 65536 (32k/slot,
-#     the same per-request window as daily, which clients assume). Fit-tested
-#     with both slots full: peak 10308 of 12288 MiB (see heavy-coding.yaml). Drop
-#     back to 24576 (12k/slot) if `small` returns to the 26B MoE on a 16 GB card.
+#   * `small` (Qwen4-35B-A3B, experts in host RAM, Titan X idx0; ADR-0046) -> P=2
+#     at ctx 262144 (128k/slot, the same window as daily). 9.1 GB with both slots
+#     holding 14.5k-token prompts; ~19 t/s per stream with two busy (see heavy-coding.yaml).
 #
 # concurrencyLimit is raised above --parallel on each so bursts of agent
 # requests queue instead of hitting llama-swap's default limit of 10 (HTTP 429).
@@ -37,7 +36,7 @@ label: "Agentic (autonomous multi-agent throughput)"
 description: >
   Autonomous agent workloads: coding P=2 (~100k/slot) for concurrent automated
   coding, chat (Qwen4) P=8 (24k/slot) for fast focused agent tasks, and small
-  P=2 (32k/slot) on the Titan X. Same resident trio as daily.
+  P=2 (128k/slot) on the Titan X. Same resident trio as daily.
 # No `model:` overrides: pools inherit the base (NVMe) model files, so a model
 # migration in the base can't leave a mode serving a stale file.
 overrides:
@@ -51,9 +50,9 @@ overrides:
     concurrencyLimit: 16
   small:
     parallel: 2
-    ctx_size: 65536   # 65536 / 2 = 32k/slot (dense 12B on the Titan X; 24576 for the MoE on a 16 GB card)
+    ctx_size: 262144  # 262144 / 2 = 128k/slot, same window as daily (Qwen4 with experts in RAM: 9.1 GB)
     concurrencyLimit: 8
-    spec: none   # no-op while the Titan X stopgap runs `small` without a draft; keeps the pool draft-free if it returns
+    spec: none   # no-op: `small` has no MTP draft on the Maxwell Titan X; keeps the pool draft-free if it ever gets one
 # Warm all three so the whole agent worker set is ready immediately.
 preload:
   - coding

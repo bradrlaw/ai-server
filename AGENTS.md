@@ -32,9 +32,10 @@ Read this first, then the detailed docs:
   + 1× GTX Titan X (12 GB, Maxwell sm_52, idx0), **no NVLink** (PCIe PHB). Ubuntu 24.04, driver 580, CUDA 12.x.
   - **idx0 is a stopgap:** the original Tesla P100-16GB (sm_60) died 2026-07-27 with an uncorrectable
     HBM/ECC failure and was replaced by a spare 12 GB GTX Titan X (Maxwell sm_52). The Titan X can't run
-    sm_70 kernels and **crashes on the llama.cpp MTP `draft-mtp` path**, so all idx0 (`small*`) models run
-    dense Gemma-4-12B with the MTP draft stripped and reduced ctx (see `config/llama-swap.base.yaml`).
-    Restore the 26B MoE + draft + full ctx when a 16 GB+ card (P100/V100) returns to idx0.
+    sm_70 kernels and **crashes on the llama.cpp MTP `draft-mtp` path**, so idx0 models run without MTP.
+    Since 2026-12-14 `small` is Qwen4-35B-A3B with its routed experts in host RAM (`--cpu-moe`,
+    ADR-0046); `small-uncensored` is still dense Gemma-4-12B at 32k. With a 16 GB+ card at idx0,
+    move expert layers back onto the GPU and retry MTP.
 - **No automatic updates (ADR-0040).** unattended-upgrades is off and the NVIDIA `*580-server*` stack
   is `apt-mark hold`ed (an unattended driver bump on 2026-07-25 broke NVML until a reboot). Never
   unhold it or re-enable auto-updates. OS/kernel updates are manual: follow "OS updates and kernel
@@ -106,8 +107,9 @@ Read this first, then the detailed docs:
   **+ MTP** self-spec decode, 160k ctx, idx1), `chat` (Qwen4-35B-A3B MoE UD-Q4_K_XL **+ MTP** + Q8_0
   engram, 192k ctx, vision, idx2; replaced Qwen3.6-35B-A3B 2026-12-13, ADR-0042; llama-swap alias
   `qwen4`; LiteLLM virtual `qwen4-high` = `chat` at effort high), `big` (Qwen3.8-27B UD-Q8_K_XL **+ MTP**, dual-V100, 256k), `small` + `small-uncensored`
-  (dense Gemma-4-12B QAT on the idx0 Titan X stopgap, non-reasoning, MTP disabled — was the
-  Gemma-4-26B-A4B MoE on the P100; `small` was named `fast` until 2026-08-24), `flash`
+  (idx0 Titan X stopgap, MTP disabled; `small` = Qwen4-35B-A3B with experts in host RAM, thinking off,
+  128k ctx, ~25 t/s, ADR-0046; `small-uncensored` = Gemma-4-12B uncensored, 32k; `small` was Gemma-4-12B
+  until 2026-12-14 and named `fast` until 2026-08-24), `flash`
   (Qwen3.8-Flash-Next 125B MoE UD-Q4_K_XL on the **Strata** engine, `config/strata/flash.json`,
   dual-V100, 512k ctx, ~90 s load, ADR-0033; the long-running agentic coder and plan-build's default
   implementer since `coder-next` was retired 2026-12-13, ADR-0044), `chat-uncensored-q6`.
