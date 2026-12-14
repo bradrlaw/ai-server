@@ -26,7 +26,7 @@ used for the answer, but the full reply is preserved in raw.txt.
 
 Examples:
   scripts/eval-run.py --test localmind-landing-page --model coding
-  scripts/eval-run.py --test localmind-landing-page --model gemma-31b --temp 0.7
+  scripts/eval-run.py --test localmind-landing-page --model chat --temp 0.7
   scripts/eval-run.py --test localmind-landing-page --model thinkingcap \
       --endpoint http://127.0.0.1:8902/v1/chat/completions --label thinkingcap-27b
 

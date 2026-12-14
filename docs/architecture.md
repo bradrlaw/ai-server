@@ -121,8 +121,7 @@ Notes:
 | `qwen4-high` (→ `chat` @ effort high) | LiteLLM virtual model | V100 #2 | same slot, deeper thinking |
 | `big` (→ high-quant/large) | llama-swap **TP profile** | both V100 | preempts `coding`+`chat` |
 | `small` (→ Gemma-4-12B) | llama-swap → llama-server | idx0 (Titan X stopgap) | always-on, non-reasoning chat |
-| `gemma-31b` (→ Gemma-4-31B) | llama-swap → llama-server | V100 #1 | comparison model (evicts `coding`, ttl 600s) |
-| `gemma-26b` (→ Gemma-4-26B-A4B) | llama-swap → llama-server | V100 #2 | comparison model (evicts `chat`, ttl 600s) |
+| `flash` (→ Qwen3.8-Flash-Next 125B MoE) | llama-swap → Strata | both V100 | long-running agentic coder; preempts `coding`+`chat` |
 | `embeddings` *(planned)* | TEI/Infinity | idx0 (16 GB+ card) | RAG + Immich + Open WebUI |
 | `whisper` (audio→text) *(planned)* | faster-whisper server | idx0 (16 GB+ card) | real-time STT |
 | `caption` (image→text) *(planned)* | VLM captioner | idx0 (16 GB+ card) | image metadata pipeline |

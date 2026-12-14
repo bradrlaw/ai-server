@@ -227,3 +227,8 @@ before, and its comments now match the base. Covered by a harness: real modes vs
 the old renderer, a synthetic base with flag text in comments, and 7/7 mutants
 killed. The live file picks this up on the next mode switch; writing it reloads
 llama-swap, so it wasn't re-rendered just for comments.
+
+## Addendum 2026-12-13: `agentic` pools on `chat`
+`agentic` now runs `chat` (Qwen4-35B-A3B) at P=8 with 24k per slot and MTP on, in place of
+`gemma-26b`, which was retired as a served slot. Residency is the daily set `qq`, so the mode no
+longer evicts `chat`. Measurements and trade-offs: [ADR-0045](0045-retire-gemma-comparison-slots-agentic-on-chat.md).

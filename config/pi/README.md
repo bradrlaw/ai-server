@@ -67,7 +67,7 @@ In interactive mode, `/model` lists the `aiserver` models below.
 | `flash`      | Qwen3.8-Flash-Next 125B MoE | both V100s  | long agentic coding, reasoning; preempts coding+chat (~90 s load) |
 | `small`      | Gemma-4-12B                | Titan X idx0 | always warm, non-reasoning             |
 
-Add more from the roster (`big`, `gemma-31b`, `chat-uncensored-q6`, …) by copying
+Add more from the roster (`big`, `flash`, `chat-uncensored-q6`, …) by copying
 a model block and changing `id` (must match a LiteLLM model id exactly — ids are
 **lowercase and case-sensitive**).
 

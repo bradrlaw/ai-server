@@ -23,7 +23,7 @@
 # Legacy single-model env-var mode: COPILOT_BYOK_LEGACY=1 copilot-byok.sh (used automatically
 #   when the installed CLI predates providers.json, e.g. 1.0.75). COPILOT_BIN=<path> picks the CLI.
 #
-# Models: coding (default), chat, big, flash, small, small-uncensored, gemma-31b, gemma-26b,
+# Models: coding (default), chat, big, flash, small, small-uncensored,
 # chat-uncensored-q6. Flash-Next (the long-running agentic coder, ADR-0044):  COPILOT_MODEL=flash copilot-byok.sh
 #   (first request cold-loads ~90 s and evicts coding/chat/big; any later request for those evicts flash)
 set -euo pipefail
@@ -44,7 +44,7 @@ BASE_URL="${AISERVER_BASE_URL:-${COPILOT_PROVIDER_BASE_URL:-http://127.0.0.1:400
 #     big        262144  reasoning  (Qwen3.8-27B UD-Q8_K_XL + MTP, dual-V100, q8 KV)
 #     flash      524288  reasoning  (Qwen3.8-Flash-Next 125B MoE on Strata, 512K, vision; ADR-0033)
 #     small      32768   NON-thinking (Gemma-4-12B dense on the idx0 Titan X stopgap; small-uncensored same)
-#     gemma-31b / gemma-26b / chat-uncensored-q6   131072  (comparison / uncensored chat)
+#     chat-uncensored-q6   131072  (uncensored chat)
 budget_for() {
   case "$1" in
   coding)     def_prompt=114688; def_output=32768 ;;   # 147456 <= 163840 (~16k spare); 3.8 ctx dropped 184320->163840
@@ -55,7 +55,7 @@ budget_for() {
   # token: the prompt budget is capped well below ctx so Copilot compacts earlier. Raise
   # COPILOT_PROVIDER_MAX_PROMPT_TOKENS (up to ~450000) for deliberate long-context work.
   flash)      def_prompt=262144; def_output=32768 ;;
-  gemma-31b|gemma-26b|chat-uncensored-q6) def_prompt=81920; def_output=16384 ;;   # ctx 131072, non-reasoning/light thinking
+  chat-uncensored-q6) def_prompt=81920; def_output=16384 ;;   # ctx 131072, light thinking
   small|small-uncensored) def_prompt=20480;  def_output=8192  ;;   # dense 12B on Titan X, ctx 32768 (20480+8192, ~4k spare)
   *)          def_prompt=32768;  def_output=8192  ;;  # conservative fallback for unlisted models
   esac
@@ -116,7 +116,7 @@ vision_for() {
     *) echo false ;;
   esac
 }
-MODELS="coding chat big flash small small-uncensored gemma-31b gemma-26b chat-uncensored-q6"
+MODELS="coding chat big flash small small-uncensored chat-uncensored-q6"
 
 # COPILOT_MODEL may be a base model (flash) or an effort entry (flash-low); split it.
 sel_model="$COPILOT_MODEL"; sel_base="$COPILOT_MODEL"; sel_effort=""

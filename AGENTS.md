@@ -98,8 +98,8 @@ Read this first, then the detailed docs:
   you want clients to see;** restart the `litellm` container after edits.
 - **Serving modes (ADR-0015):** `daily` (balanced, every slot single-request),
   `heavy-coding` (interactive `coding` at full ctx + sub-agent pools: `chat` P=4 and `small` P=2,
-  32k ctx/slot each), and `agentic` (autonomous throughput: `coding` P=2, `gemma-26b` P=8 in
-  place of `chat` on idx2, `small` P=2). Exact values: `config/modes/*.yaml`.
+  32k ctx/slot each), and `agentic` (autonomous throughput: `coding` P=2, `chat` P=8 at 24k/slot
+  (was `gemma-26b` until 2026-12-13, ADR-0045), `small` P=2). Exact values: `config/modes/*.yaml`.
   Switch with `scripts/llama-swap-mode.py set <mode>` (no restart — `-watch-config` reloads) or the
   `llama-swap-mode` MCP (`set_mode`). `list` / `current` / `show <mode>` to inspect.
 - **Model roster** (see `config/llama-swap.base.yaml` for exact args): `coding` (Qwen3.8-27B Q6_K
@@ -110,8 +110,8 @@ Read this first, then the detailed docs:
   Gemma-4-26B-A4B MoE on the P100; `small` was named `fast` until 2026-08-24), `flash`
   (Qwen3.8-Flash-Next 125B MoE UD-Q4_K_XL on the **Strata** engine, `config/strata/flash.json`,
   dual-V100, 512k ctx, ~90 s load, ADR-0033; the long-running agentic coder and plan-build's default
-  implementer since `coder-next` was retired 2026-12-13, ADR-0044), `gemma-31b`/`gemma-26b`
-  (comparison), `chat-uncensored-q6`.
+  implementer since `coder-next` was retired 2026-12-13, ADR-0044), `chat-uncensored-q6`.
+  The Gemma comparison slots `gemma-31b`/`gemma-26b` were retired 2026-12-13 (ADR-0045).
   Most Qwen3 models are **reasoning** models (thinking phase) — give generous `max_tokens`.
   The Qwen3.8 `coding`/`big` slots are pinned to `reasoning_effort=medium` in the base config
   (the template default `xhigh` balloons to 40k+ reasoning tokens on codegen and truncates).

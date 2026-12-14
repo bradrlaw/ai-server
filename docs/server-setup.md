@@ -686,7 +686,7 @@ live, rendered `config/llama-swap.yaml`, so it always matches what the router se
 ```bash
 scripts/bench-models.sh --list                 # show model names + GPU pinning
 scripts/bench-models.sh                         # bench the daily set (coding chat small)
-scripts/bench-models.sh coding chat gemma-31b   # bench specific models by name
+scripts/bench-models.sh coding chat big        # bench specific models by name
 scripts/bench-models.sh --all                   # every model in the config
 scripts/bench-models.sh --free coding           # unload llama-swap models first (avoid OOM)
 
@@ -1181,8 +1181,10 @@ Install/update: `sudo /srv/ai/scripts/install-llama-swap-service.sh`.
 | `chat`   | Qwen4-35B-A3B **UD-Q4_K_XL + MTP** (Q8_0 engram in host RAM) | idx2 | 196608 | ~30.8 GB (q8_0 KV, MTP self-spec), effort low; alias `qwen4` |
 | `big`    | Qwen3.8-27B **UD-Q8_K_XL + MTP** (split) | idx1+idx2   | 262144 | ~51 GB (23+28), f16 KV, ttl 300s |
 | `small`   | **Gemma-4-12B** dense QAT UD-Q4_K_XL | idx0 (Titan X) | 32768 | ~6.3 GB weights, always-on, `--reasoning-budget 0`, MTP draft stripped (crashes on Maxwell). Titan X stopgap: the Gemma-4-26B-A4B MoE returns with a 16 GB+ card (ADR-0017); the old `small-12b` fallback was removed as a duplicate meanwhile |
-| `gemma-31b` | **Gemma-4-31B** QAT UD-Q4_K_XL  | idx1        | 131072 | ~26 GB (q8_0 KV), ttl 600s (evicts coding), ub2048 |
-| `gemma-26b` | **Gemma-4-26B-A4B** MoE QAT     | idx2        | 131072 | ~18 GB, ttl 600s (evicts chat), ub2048 |
+
+The Gemma comparison slots `gemma-31b` (Gemma-4-31B) and `gemma-26b` (Gemma-4-26B-A4B MoE)
+were retired 2026-12-13 (ADR-0045). The 31B weights moved to `models/cold/gemma-4-31b`; the 26B
+MoE weights stay in `models/gemma-4-26b-a4b` for `small`'s return to a 16 GB+ idx0 card.
 
 **Open WebUI display names.** The model-picker dropdown shows a friendly label per
 model so the profile names aren't mixed up, set via **Admin Panel → Settings → Models →**
@@ -1197,15 +1199,14 @@ the short name (`chat`, `coding`, …) so the plan-build MCP tool, llama-swap ro
 | `qwen4-high`       | `qwen4-high (chat, effort high)` |
 | `big`              | `big (Qwen3.8-27B UD-Q8_K_XL)` |
 | `flash`            | `flash (Qwen3.8-Flash-Next 125B MoE)` |
-| `small`             | `small (Gemma-4-26B-A4B MoE)` |
+| `small`            | `small (Gemma-4-12B)` |
 
 (The `plan-build` MCP tool carries the same labels in its output bylines/param hints via its
 `MODEL_LABELS` map — keep the two in sync if a model is swapped.)
 
 **Routing = matrix (3 cards).** The idx0 slot `(f | fu)` (`small` or `small-uncensored`) is in
 every set, so it's never evicted by V100 traffic and runs CONCURRENTLY with the V100 models.
-V100 sets: `qq: c & h` (daily), `qg: c & y`, `gq: x & h`, `gg: x & y` (any Qwen/Gemma pairing
-across idx1/idx2), `qw: w & h`, `max: b` (big splits both V100s), `fn: fl` (flash on Strata, both
+V100 sets: `qq: c & h` (daily, heavy-coding and agentic), `qw: w & h`, `max: b` (big splits both V100s), `fn: fl` (flash on Strata, both
 V100s; `cn` for coder-next was removed with it, ADR-0044). Verified 2026-07-02: coding(idx1)+chat(idx2)+small(P100) all co-resident; after the
 2026-07-22 swap `small` (MoE) used ~15.3 GB on the P100 (was ~7.7 GB as the 12B). Since the
 P100 died (2026-07-27) idx0 is the 12 GB Titan X stopgap and `small` is the dense 12B again
@@ -1213,8 +1214,7 @@ P100 died (2026-07-27) idx0 is the 12 GB Titan X stopgap and `small` is the dens
 immediately (Gemma reasoning disabled).
 
 **Gemma-4 note:** Gemma-4 is a **hybrid reasoning** model (thoughts land in `reasoning_content`).
-`small` sets `--reasoning-budget 0` to skip thinking for snappy chat; the comparison models
-`gemma-31b`/`gemma-26b` keep reasoning on. All use QAT UD-Q4_K_XL (unsloth) — 4-bit quality
+`small` sets `--reasoning-budget 0` to skip thinking for snappy chat. The Gemma slots use QAT UD-Q4_K_XL (unsloth) — 4-bit quality
 close to full precision. Our llama.cpp build (b13237; `LLM_ARCH_GEMMA4` has been there since at least b9850) supports them natively.
 
 **Behavioural notes:** these are reasoning models — final answer is in `content`, chain-of-thought
@@ -1767,8 +1767,7 @@ GPU that instance needs, then runs the generation. `comfyui-open` and `comfyui-q
 hook unloads **only** the model(s) squatting on its card via llama-swap's per-model endpoint
 (`POST /api/models/unload/<model>`). The idx1 instances keep `chat` (idx2) and `small` (idx0)
 resident, so family chat stays responsive during image gen. Models to keep are set per unit by the
-`FREE_GPU_KEEP` env (code default `chat,small`; the idx1 units also keep `gemma-26b` and
-`small-uncensored`). Everything else running (`coding`, or a split `big`) is evicted
+`FREE_GPU_KEEP` env (code default `chat,small`; the idx1 units also keep `small-uncensored`). Everything else running (`coding`, or a split `big`) is evicted
 and reloads on demand. It triggers **only on generate**, not on page loads. Configurable via
 `LLAMASWAP_URL` + `FREE_GPU_KEEP` env in the unit. Verified: with `coding` resident
 (idx1 = 32.1 GB), a queued run auto-unloaded **only** `coding` (chat/small untouched) — log shows

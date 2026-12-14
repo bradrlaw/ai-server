@@ -61,6 +61,7 @@ sessions) don't re-litigate settled choices or lose the reasoning behind them.
 | [0042](0042-qwen4-35b-a3b-evaluation.md) | Qwen4-35B-A3B evaluation; promoted to `chat` 2026-12-13 (Qwen3.6-35B-A3B retired) | Accepted |
 | [0043](0043-llama-cpp-b13237-update.md) | Update llama.cpp from b11819 to b13237 (Qwen4 support, GDN prefill 3-4x, no flag changes) | Accepted |
 | [0044](0044-retire-coder-next-flash-agentic-coder.md) | Retire `coder-next`; `flash` is the long-running agentic coder and plan-build's default implementer | Accepted |
+| [0045](0045-retire-gemma-comparison-slots-agentic-on-chat.md) | Retire the Gemma comparison slots (`gemma-31b`, `gemma-26b`); `agentic` mode pools on Qwen4 `chat` P=8 | Accepted |
 
 ## Template
 Copy [`template.md`](template.md) for new records.
