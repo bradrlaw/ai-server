@@ -48,3 +48,15 @@
   the session files, not the repo.
 - **Rollback:** set the macro back to the bare llama-server path and drop the `flash` prefix. The hook's
   request loop does nothing without requests.
+
+## Live verification (2026-12-14)
+The owner restarted `comfyui-open` and `comfyui-secure` with the new hook at 04:31Z. Each wrote its marker
+(`gpu1.hook.<pid>`, `gpu2.hook.<pid>`). The test used a 40-step 1024² Z-Image render on `comfyui-open`
+(idx1) and the request `chat-uncensored` "hi" sent to `:9090`.
+- **Mid-render:** the preflight asked, the hook acked `busy`, and the request failed with HTTP 500 after
+  0.5 s. The render was unaffected.
+- **Hold window:** after the render, ComfyUI held 20.1 GB on idx1. The hook logged "released the card for
+  …" about 1 s after the request, and `chat-uncensored` answered with HTTP 200 in 14.3 s, including the
+  cold load. Before this change, that request failed for up to 5 minutes.
+- **After the idle window:** the watchdog did not warm `coding` back over the loaded model, because the
+  restore was cleared.
