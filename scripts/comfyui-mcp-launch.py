@@ -137,10 +137,41 @@ if _AUTH_TOKEN_ENV or _AUTH_TOKEN_FILE:
 if os.getenv("COMFY_MCP_UI_DEFAULTS", "1").strip().lower() not in ("0", "false", "no", "off"):
     import io as _io
     import base64 as _base64
+    import hashlib as _hashlib
     from managers import workflow_manager as _wm  # noqa: E402
+
+    _IMAGE_SIGS = ((b"\x89PNG", ".png"), (b"\xff\xd8\xff", ".jpg"),
+                   (b"RIFF", ".webp"), (b"GIF8", ".gif"))
 
     _ALWAYS_REQUIRED = {"prompt", "input_image"}
     _COMFY_URL = os.getenv("COMFYUI_URL", "http://127.0.0.1:8188").rstrip("/")
+
+    # The vendored default for an unknown placeholder is "Value for 'input_image'.",
+    # which gives the model no idea what to pass. Parameter descriptions only reach
+    # the workflow catalog, not the tool schema, so the guidance is also appended
+    # to the description of every tool whose workflow takes an input image.
+    _INPUT_IMAGE_HELP = (
+        "The image to use (e.g. to edit). Pass the exact http(s) URL of an image "
+        "generated earlier in this chat (copy it from that result's markdown), "
+        "another reachable image URL, or a data: URI."
+    )
+    _wm.PLACEHOLDER_DESCRIPTIONS.setdefault("input_image", _INPUT_IMAGE_HELP)
+
+    _orig_derive_description = _wm.WorkflowManager._derive_description
+
+    def _derive_description_with_image_help(self, stem):
+        desc = _orig_derive_description(self, stem)
+        try:
+            path = self._safe_workflow_path(stem)
+            takes_image = bool(path) and "PARAM_INPUT_IMAGE" in path.read_text()
+        except OSError:
+            takes_image = False
+        if takes_image:
+            desc += (" This workflow transforms an input image: describe the change in "
+                     "'prompt' and pass the image as 'input_image'. " + _INPUT_IMAGE_HELP)
+        return desc
+
+    _wm.WorkflowManager._derive_description = _derive_description_with_image_help
 
     # --- (1) required-relax ------------------------------------------------- #
     _orig_extract = _wm.WorkflowManager._extract_parameters
@@ -168,12 +199,16 @@ if os.getenv("COMFY_MCP_UI_DEFAULTS", "1").strip().lower() not in ("0", "false",
             if val.startswith("data:"):
                 _, _, b64 = val.partition(",")
                 raw = _base64.b64decode(b64)
-                fname = "mcp_input.png"
             else:
                 r = requests.get(val, timeout=30)
                 r.raise_for_status()
                 raw = r.content
-                fname = os.path.basename(urlsplit(val).path) or "mcp_input.png"
+            # Content-addressed name: ComfyUI's /view?filename=... links would
+            # otherwise all upload as "view", overwriting each other.
+            ext = next((e for sig, e in _IMAGE_SIGS if raw.startswith(sig)), ".png")
+            if ext == ".webp" and raw[8:12] != b"WEBP":
+                ext = ".png"
+            fname = f"mcp_{_hashlib.sha256(raw).hexdigest()[:16]}{ext}"
             files = {"image": (fname, _io.BytesIO(raw), "application/octet-stream")}
             resp = requests.post(f"{_COMFY_URL}/upload/image", files=files,
                                  data={"overwrite": "true", "type": "input"}, timeout=60)

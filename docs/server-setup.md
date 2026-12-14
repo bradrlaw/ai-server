@@ -1907,6 +1907,21 @@ different graph topologies (Z-Image Turbo vs Flux vs a LoRA style). For **multip
   `regenerate`, `view_image` (inline base64), `list_assets`, `get_asset_metadata`,
   `get/set_defaults`, publish tools. Long renders return `{"status":"running","prompt_id":…}` —
   poll `get_job(prompt_id=…)`. Ideal for agents/long-running processes.
+- **Importing a workflow from ComfyUI:** tune it in the ComfyUI UI, render once, then run
+  `scripts/comfyui_workflow_import.py <name> --from-media <render.png>`. It reads the API graph
+  embedded in the render, turns the knobs it recognizes (`prompt`, `negative_prompt`, `seed`,
+  `steps`, `cfg`, `width`/`height`, `input_image`, …) into `PARAM_*` placeholders, and stores the
+  UI values as defaults in `<name>.meta.json`.
+  - The status page's **ComfyUI workflow sync** panel re-imports a workflow from its newest render
+    (Preview / Sync). Renders are matched by the save node's `filename_prefix`, which the import
+    records as `source_prefix` in the meta. Older imports fall back to the name with `_` → `-`.
+  - A new workflow, or a change to the exposed knobs, needs
+    `sudo systemctl restart comfyui-mcp comfyui-mcp-secure`. Value-only changes hot-reload.
+- **Image-input (edit) tools, e.g. `qwen_image_edit_2509`:** `prompt` and `input_image` are
+  required. `input_image` is an http(s) URL or a `data:` URI. The bridge downloads it and uploads it
+  to that instance's input folder as `mcp_<sha256>.<ext>`. In Open WebUI the practical source is an
+  image generated earlier in the chat: the model passes that render's `/view?filename=…` URL back
+  in. Images you attach to a chat message aren't forwarded to MCP tools.
 - **GPU coordination:** the tool hits ComfyUI's `/prompt`, so the existing `free_gpu` hook still
   fires regardless of caller: it unloads the LLM on that instance's card and the idle watchdog warms
   it back (see "Auto-free the GPU" above).
