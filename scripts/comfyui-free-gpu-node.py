@@ -33,6 +33,16 @@ while comfyui-qwen.service is running, comfyui-open still releases its own cache
 models after the idle window but does not warm `coding`. Once the unit stops,
 comfyui-open warms `coding` back (after its own idle window, never mid-render).
 
+Release on request (the other way round, before the idle window ends): llama-swap
+launches every model through scripts/gpu-preflight.py. If a ComfyUI instance still holds
+the model's card, the preflight writes <FREE_GPU_REQUEST_DIR>/gpu<N>.request and a
+background task here (polling every 0.5 s; it drops a gpu<N>.hook.<pid> marker so
+the preflight asks it even when it holds almost nothing) answers in gpu<N>.ack.<pid>:
+  - idle: release the cached models now, and drop any owed FREE_GPU_RESTORE warm-up
+    (it would evict the model being loaded) -> "released";
+  - a render queued, running, or still freeing the card -> keep everything -> "busy",
+    and the preflight fails that load fast instead of crashing the render.
+
 Config via env (set in each comfyui-*.service unit):
   LLAMASWAP_URL       default http://127.0.0.1:9090
   FREE_GPU_PATHS      comma list of request paths that trigger a free
@@ -60,6 +70,9 @@ Config via env (set in each comfyui-*.service unit):
                       taken just before unloading) for the card to count as freed
                       (default 6000). Guards against proceeding while the LLM is
                       still resident, without demanding the card be totally empty.
+  FREE_GPU_REQUEST_DIR  where gpu-preflight.py drops release requests
+                      (default /srv/ai/var/free-gpu; empty disables). Needs a
+                      pinned GPU (CUDA_VISIBLE_DEVICES).
 """
 import asyncio
 import os
@@ -104,6 +117,11 @@ WAIT_RELEASE_MB = int(os.environ.get("FREE_GPU_WAIT_RELEASE_MB", "6000"))
 # set in the unit, so this index matches nvidia-smi's numbering). First entry only.
 _cvd = os.environ.get("CUDA_VISIBLE_DEVICES", "").split(",")[0].strip()
 PINNED_GPU = _cvd if _cvd and _cvd.lstrip("-").isdigit() else None
+# Release requests from scripts/gpu-preflight.py (llama-swap is about to load a model
+# on this card). Requests older than REQUEST_MAX_AGE are stale (the load gave up).
+REQUEST_DIR = os.environ.get("FREE_GPU_REQUEST_DIR", "/srv/ai/var/free-gpu")
+REQUEST_POLL = 0.5
+REQUEST_MAX_AGE = 60
 
 # Watchdog state. Start "released, nothing owed" so a box that never generates
 # stays idle.
@@ -111,6 +129,8 @@ _last_activity = time.monotonic()
 _released = True        # this instance's cached models released since the last activity
 _restore_owed = False   # RESTORE_MODELS still need warming back
 _yield_state = None     # last logged FREE_GPU_YIELD_TO state (log each change once)
+_inflight_posts = 0     # POST /prompt requests still freeing the card (not queued yet)
+_last_request = None    # id of the last release request answered
 
 # ComfyUI expects custom nodes to export these; we have no nodes, just a hook.
 NODE_CLASS_MAPPINGS = {}
@@ -424,6 +444,67 @@ async def _idle_watchdog():
             log.warning("free_gpu: idle watchdog error (continuing): %s", e)
 
 
+def _release_request():
+    """(request_id, label, age_secs) from this card's request file, or None."""
+    if not REQUEST_DIR or PINNED_GPU is None:
+        return None
+    try:
+        with open(os.path.join(REQUEST_DIR, f"gpu{PINNED_GPU}.request")) as f:
+            parts = f.read().split()
+    except OSError:
+        return None
+    if not parts or not parts[0].isdigit():
+        return None
+    return parts[0], (parts[1] if len(parts) > 1 else "?"), time.time() - int(parts[0]) / 1e9
+
+
+def _write_ack(req_id, status):
+    path = os.path.join(REQUEST_DIR, f"gpu{PINNED_GPU}.ack.{os.getpid()}")
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        f.write(f"{req_id} {status}\n")
+    os.replace(tmp, path)
+
+
+def _handle_release_request():
+    """Answer a new gpu-preflight request once: release if idle, else report busy."""
+    global _last_request, _released, _restore_owed
+    req = _release_request()
+    if req is None or req[0] == _last_request:
+        return
+    req_id, label, age = req
+    _last_request = req_id
+    if age > REQUEST_MAX_AGE:
+        return
+    if _generation_in_progress() or _inflight_posts:
+        log.info("free_gpu: llama-swap wants this card for %s, but a render is queued or running; busy", label)
+        _write_ack(req_id, "busy")
+        return
+    # Commit before freeing: whatever happens, don't warm RESTORE_MODELS over the new model.
+    _released = True
+    _restore_owed = False
+    ok = _free_comfyui_vram()
+    log.info("free_gpu: released the card for %s on llama-swap's request%s",
+             label, "" if ok else " (release failed)")
+    _write_ack(req_id, "released" if ok else "failed")
+
+
+async def _request_loop():
+    """Background loop: answer gpu-preflight release requests every REQUEST_POLL s."""
+    # Tell gpu-preflight this process answers requests, so it asks us even when we
+    # hold almost nothing (a render may have just been submitted).
+    os.makedirs(REQUEST_DIR, mode=0o700, exist_ok=True)
+    with open(os.path.join(REQUEST_DIR, f"gpu{PINNED_GPU}.hook.{os.getpid()}"), "w") as f:
+        f.write("1\n")
+    log.info("free_gpu: answering release requests in %s (gpu%s)", REQUEST_DIR, PINNED_GPU)
+    while True:
+        await asyncio.sleep(REQUEST_POLL)
+        try:
+            _handle_release_request()
+        except Exception as e:
+            log.warning("free_gpu: release request error (continuing): %s", e)
+
+
 def _install_middleware():
     try:
         import server  # ComfyUI's server module
@@ -439,13 +520,21 @@ def _install_middleware():
 
     @web.middleware
     async def free_gpu_mw(request, handler):
+        global _inflight_posts
+        if not (request.method == "POST" and request.path in TRIGGER_PATHS):
+            return await handler(request)
+        # Until the handler has queued the prompt, the release-request loop must see
+        # this render as in progress (the queue is still empty while we free the card).
+        _inflight_posts += 1
         try:
-            if request.method == "POST" and request.path in TRIGGER_PATHS:
+            try:
                 _mark_activity()  # arm the idle watchdog
                 await _free_gpu()
-        except Exception as e:
-            log.warning("free_gpu: middleware error (continuing): %s", e)
-        return await handler(request)
+            except Exception as e:
+                log.warning("free_gpu: middleware error (continuing): %s", e)
+            return await handler(request)
+        finally:
+            _inflight_posts -= 1
 
     # Middlewares can still be appended before the server starts serving.
     inst.app.middlewares.append(free_gpu_mw)
@@ -458,6 +547,10 @@ def _install_middleware():
         inst.app.on_startup.append(_on_startup)
     else:
         log.info("free_gpu: idle watchdog disabled (FREE_GPU_IDLE_SECS=0)")
+    if REQUEST_DIR and PINNED_GPU is not None:
+        async def _on_startup_requests(app):
+            app["_free_gpu_requests"] = asyncio.create_task(_request_loop())
+        inst.app.on_startup.append(_on_startup_requests)
 
 
 _install_middleware()

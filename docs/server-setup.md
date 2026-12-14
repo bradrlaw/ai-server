@@ -1788,6 +1788,20 @@ card, then warms `FREE_GPU_RESTORE` back via llama-swap: `coding` for `comfyui-o
 state (coding + chat + small) with no manual step. Runs at most once per idle period; set
 `FREE_GPU_IDLE_SECS=0` to disable.
 
+**Release on request (ADR-0048).** An LLM requested inside that 300 s window used to crash on load
+(out of memory, HTTP 500) until the watchdog ran. llama-swap now launches every model through
+`scripts/gpu-preflight.py`: if a ComfyUI process holds more than 1 GiB on the model's card, it
+writes `/srv/ai/var/free-gpu/gpu<N>.request`. It also asks instances holding almost nothing if their hook has
+dropped a `gpu<N>.hook.<pid>` marker, since a render may have just been submitted. The hook polls every 0.5 s:
+- **Idle:** it releases its models, cancels its pending `FREE_GPU_RESTORE` warm-up and acks `released`.
+  The model then loads about 1–2 s later.
+- **Rendering:** it acks `busy`, and the preflight fails the load at once (exit 75, HTTP 500) instead of
+  crashing the render.
+
+No answer within 30 s means the load goes ahead anyway; that happens while a ComfyUI instance still runs
+the old hook. Logs: `[gpu-preflight] …` in `journalctl -u llama-swap`, and
+`free_gpu: released the card for <model> on llama-swap's request` in the ComfyUI unit's journal.
+
 **Shared idx1 (`FREE_GPU_YIELD_TO`, audit C8).** `comfyui-qwen` (on-demand, ~29 GB per render)
 shares idx1 with the always-on `comfyui-open`. Before this fix, `comfyui-open`'s watchdog could warm
 `coding` (~30 GB) back mid-render and OOM the Qwen job. `comfyui-open` therefore sets

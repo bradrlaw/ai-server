@@ -21,7 +21,10 @@ startPort: 10001
 sendLoadingState: true      # surface "loading..." in the reasoning field for chat UIs
 
 macros:
-  "llama-server": "/srv/ai/src/llama.cpp/build/bin/llama-server"
+  # gpu-preflight.py asks an idle ComfyUI on the model's card to release its cached
+  # models first (it holds them for 300 s after a render), then execs llama-server.
+  # If a render is running it fails the load fast instead of crashing the render.
+  "llama-server": "/srv/ai/scripts/gpu-preflight.py -- /srv/ai/src/llama.cpp/build/bin/llama-server"
   "models_dir": "/srv/ai/models"
   # Common server args shared by all models. Host/port are per-model via ${PORT}.
   "common": >
@@ -291,7 +294,7 @@ models:
     proxy: "http://127.0.0.1:${PORT}"
     checkEndpoint: /health
     healthCheckTimeout: 600
-    cmd: /srv/ai/scripts/strata-serve-port.sh /srv/ai/config/strata/flash.json ${PORT}
+    cmd: /srv/ai/scripts/gpu-preflight.py --gpus 1,2 -- /srv/ai/scripts/strata-serve-port.sh /srv/ai/config/strata/flash.json ${PORT}
 
 routing:
   router:
