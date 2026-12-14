@@ -538,9 +538,16 @@ from `scripts/comfyui-minimax-h3-fp16-node.py`), or H3 renders come out **pure b
 from fp16 overflow (the fix keeps the 3 overflow-prone spots in fp32; it self-disables when
 `--fp16-unet` is off). See the H3 fp16 section in `docs/benchmarking.md`.
 
+**Qwen-Image-Edit** has the same problem and its own fix node,
+`custom_nodes/qwen_image_fp16_fix.py` (deployed from `scripts/comfyui-qwen-image-fp16-node.py`,
+ADR-0049). Without it, fp16 gives a black image. With it, a 1024² Edit-2509 + Lightning 4-step
+render takes **18.7 s warm (25.9 s first run) vs 78–80 s** in the fp32 fallback (first runs), so
+about 3–4× faster. Quality drift from fp32 is about the same as bf16's (PSNR 28.5 vs 30.9 dB).
+fp8 safetensors and GGUF (Q8_0) weights both work.
+
 **`--fp16-unet` is a per-instance flag that affects EVERY model on that ComfyUI instance** —
-only MiniMax-H3 is validated here — so it is **off by default** and meant to be flipped
-per-session:
+only MiniMax-H3 and Qwen-Image-Edit are validated here — so it is **off by default** and meant to
+be flipped per-session (other models may still come out black in fp16):
 
 - The checkbox is **editable only while the instance is stopped**. Once you start it, the
   flag is baked into the process args and the checkbox locks to show the live state (stop the

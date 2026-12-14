@@ -234,8 +234,9 @@ COMFYUI_UNIT_BY_LABEL = {
 # systemd unit reads it via EnvironmentFile=-/run/comfyui-fp16/<label>.env. The
 # dashboard lets you flip it ONLY while the instance is stopped, so the running
 # state always matches the checkbox. --fp16-unet affects EVERY model on that
-# instance (only MiniMax-H3 GGUF is validated: ~3.9x, and it needs the H3 fp16
-# fix node to avoid black frames), which is why it is off by default and per-run.
+# instance. Only MiniMax-H3 GGUF (~3.9x) and Qwen-Image-Edit (~3-4x) are validated,
+# and each needs its fp16 fix node to avoid black output. That is why it is off by
+# default and set per run.
 COMFYUI_FP16_DIR = os.environ.get("COMFYUI_FP16_DIR", "/run/comfyui-fp16")
 COMFYUI_FP16_ARG = "--fp16-unet"
 # Optional creative-tool services (Fooocus/SwarmUI/InvokeAI) that are managed
@@ -2541,7 +2542,7 @@ async function refresh(){  try{
         const ck = c.fp16 ? 'checked' : '';
         const tt = up
           ? 'stop this instance to change native fp16'
-          : 'native fp16 (--fp16-unet): ~3.9× MiniMax-H3 on GGUF, but affects ALL models on this instance';
+          : 'native fp16 (--fp16-unet): ~3.9× MiniMax-H3 on GGUF, ~3-4× Qwen-Image-Edit, but affects ALL models on this instance';
         act += ` <label class="fp16lbl" title="${tt}"><input type="checkbox" ${ck} ${dis}`
           + ` onclick="comfyFp16('${esc(c.unit)}', this.checked)"> fp16</label>`;
       }
