@@ -263,11 +263,15 @@ def default_source_prefix(name: str, workflow_dir: Path = DEFAULT_WORKFLOW_DIR) 
     """Render prefix a plain sync scans for: the `source_prefix` recorded by the
     last import (the graph's own save prefix), else the name with '_' -> '-'."""
     safe = re.sub(r"[^A-Za-z0-9_-]", "_", name)
-    meta_path = Path(workflow_dir) / f"{safe}.meta.json"
-    try:
-        prefix = json.loads(meta_path.read_text()).get("source_prefix")
-    except (OSError, json.JSONDecodeError, AttributeError):
-        prefix = None
+    # Same normpath+startswith guard as import_workflow (CodeQL's recognized sanitizer).
+    base_path = os.path.normpath(str(workflow_dir)) + os.sep
+    meta_path_str = os.path.normpath(os.path.join(str(workflow_dir), f"{safe}.meta.json"))
+    prefix = None
+    if meta_path_str.startswith(base_path):
+        try:
+            prefix = json.loads(Path(meta_path_str).read_text()).get("source_prefix")
+        except (OSError, json.JSONDecodeError, AttributeError):
+            prefix = None
     if isinstance(prefix, str) and prefix.strip():
         return prefix.strip()
     return safe.replace("_", "-")
