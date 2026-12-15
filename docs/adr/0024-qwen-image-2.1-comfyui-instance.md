@@ -256,3 +256,11 @@ Keep the torch/torchvision/torchaudio trio where it is. Before restarting the un
 an update, check that
 `CUDA_VISIBLE_DEVICES= /srv/ai/venvs/comfyui-qwen/bin/python -c "import torch; print(torch._C._cuda_getArchFlags())"`
 still lists `sm_70`.
+
+## Addendum 2026-12-14: status-page sync panel removed (ADR-0050)
+
+The "ComfyUI workflow sync" panel mentioned above is gone. The bridges now export workflows saved
+under `mcp/family` / `mcp/owner` in their own ComfyUI instance, so `comfyui-qwen` workflows are
+never offered as bridge tools unless they are saved into one of those folders on `comfyui-open` or
+`comfyui-secure`. If that instance lacks the nodes, the export is refused (missing node types) and
+the error is shown on the status page.

@@ -15,7 +15,8 @@
 #   - upstream clone at /srv/ai/src/comfyui-mcp-server (git clone at e0101b2, then
 #     `git am /srv/ai/scripts/patches/comfyui-mcp-server-local.patch` for the local fixes)
 #   - venv at /srv/ai/venvs/comfyui-mcp with requirements.txt + mcp[cli] installed
-#   - style workflows in /srv/ai/config/comfyui-mcp/workflows/
+#   - Playwright venv at /srv/ai/venvs/browser (browser-fetch MCP; its Chromium converts
+#     saved workflows to tools, ADR-0050)
 #   - secure bridge only: /srv/ai/comfyui/login/PASSWORD exists (ComfyUI-Login token)
 #
 # RUN WITH SUDO:  sudo /srv/ai/scripts/install-comfyui-mcp-service.sh
@@ -26,13 +27,18 @@ SRC=/srv/ai/scripts
 PY=/srv/ai/venvs/comfyui-mcp/bin/python
 LAUNCH=/srv/ai/scripts/comfyui-mcp-launch.py
 CLONE=/srv/ai/src/comfyui-mcp-server
-WFDIR=/srv/ai/config/comfyui-mcp/workflows
+# Saved-workflow folders (ComfyUI Workflows tab: mcp/family, mcp/owner) and the
+# generated tool libraries the bridges serve (ADR-0050).
+WF_SRC=/srv/ai/comfyui/user/default/workflows/mcp
+TOOLS=/srv/ai/var/comfyui-mcp
 
 # sanity checks
 [[ -x "$PY" ]]      || { echo "comfyui-mcp venv python missing at $PY"; exit 1; }
 [[ -f "$LAUNCH" ]]  || { echo "launcher missing at $LAUNCH"; exit 1; }
 [[ -f "$CLONE/server.py" ]] || { echo "upstream clone missing at $CLONE"; exit 1; }
-[[ -d "$WFDIR" ]]   || { echo "workflow dir missing at $WFDIR"; exit 1; }
+[[ -x /srv/ai/venvs/browser/bin/python ]] || { echo "Playwright venv missing at /srv/ai/venvs/browser"; exit 1; }
+install -d -o brad -g brad "$WF_SRC" "$WF_SRC/family" "$WF_SRC/owner" \
+  "$TOOLS" "$TOOLS/family" "$TOOLS/owner"
 
 # Install both units: open (:9000) and secure (:9001).
 for svc in comfyui-mcp comfyui-mcp-secure; do

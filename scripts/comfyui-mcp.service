@@ -16,9 +16,12 @@ Group=brad
 WorkingDirectory=/srv/ai/src/comfyui-mcp-server
 # ComfyUI endpoint the bridge talks to (native, same host).
 Environment=COMFYUI_URL=http://127.0.0.1:8188
-# Style workflow library — tracked in the ai-server repo (config/ whitelist), NOT in
-# the upstream clone, so styles are version-controlled and survive re-cloning.
-Environment=COMFY_MCP_WORKFLOW_DIR=/srv/ai/config/comfyui-mcp/workflows
+# Tools = the FAMILY library: every workflow saved in ComfyUI under workflows/mcp/family/
+# (ADR-0050; Open WebUI grants this connection to the 'Family' group). The launcher exports that folder through the headless ComfyUI frontend
+# into the generated library below (scripts/comfyui_workflow_export.py) and exits 75
+# when the tool list changes, so systemd restarts it with the new tools.
+Environment=COMFY_MCP_EXPORT_SOURCE=/srv/ai/comfyui/user/default/workflows/mcp/family
+Environment=COMFY_MCP_WORKFLOW_DIR=/srv/ai/var/comfyui-mcp/family
 # Bind on all interfaces so the mcpo container reaches it via host.docker.internal.
 # The server has NO auth (like ComfyUI) — acceptable on the private LAN/Tailscale only.
 Environment=FASTMCP_HOST=0.0.0.0
@@ -49,6 +52,9 @@ ExecStart=/srv/ai/venvs/comfyui-mcp/bin/python /srv/ai/scripts/comfyui-mcp-launc
 ExecStartPost=-/bin/bash -c 'for i in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:9000/mcp && { sleep 2; docker restart mcpo 2>/dev/null || true; exit 0; }; sleep 2; done'
 Restart=on-failure
 RestartSec=3
+# Exit 75 = "tool list changed, restart me" from the export watcher (not a failure).
+SuccessExitStatus=75
+RestartForceExitStatus=75
 TimeoutStopSec=15
 KillMode=mixed
 

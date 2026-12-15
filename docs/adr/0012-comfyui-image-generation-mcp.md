@@ -102,3 +102,11 @@ First style shipped: **Z-Image Turbo** (`z_image_turbo`), 4-step Lumina2/AuraFlo
   backup question is open (audit E7).
 
 aichat runs these workflows fine today, so nothing changes at runtime.
+
+## Addendum 2026-12-14: libraries come from saved workflows per audience (ADR-0050)
+
+The bridges no longer serve `config/comfyui-mcp/workflows/`. Each bridge builds its own library
+from the workflows saved in one ComfyUI folder: `mcp/family` for the open bridge, `mcp/owner` for
+the secure bridge. The libraries are generated into `/srv/ai/var/comfyui-mcp/{family,owner}`, and
+Open WebUI decides which users see which bridge. The tracked 8-file snapshot stays in git as
+history only. See [ADR-0050](0050-comfyui-mcp-audiences-from-saved-workflows.md).

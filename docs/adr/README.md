@@ -66,6 +66,7 @@ sessions) don't re-litigate settled choices or lose the reasoning behind them.
 | [0047](0047-chat-uncensored-qwen4-heretic-v3.md) | `chat-uncensored` becomes Qwen4-35B-A3B Heretic v3 UD-Q4_K_XL (replaces the Qwen3.6 heretic Q6 `chat-uncensored-q6`) | Accepted |
 | [0048](0048-gpu-preflight-comfyui-release-on-request.md) | llama-swap launches models through `gpu-preflight.py`, which asks an idle ComfyUI to release its cached models on that card (fails fast if it's rendering) | Accepted |
 | [0049](0049-qwen-image-fp16-fix-node.md) | Exact-math fp16 fix node for Qwen-Image(-Edit) so the `--fp16-unet` toggle stops rendering black (~3-4× faster than fp32) | Accepted |
+| [0050](0050-comfyui-mcp-audiences-from-saved-workflows.md) | ComfyUI MCP tools per audience: workflows saved in `mcp/family` / `mcp/owner` auto-export (headless frontend) to the open / secure bridge; OWUI group grants | Accepted |
 
 ## Template
 Copy [`template.md`](template.md) for new records.

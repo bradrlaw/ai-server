@@ -5,8 +5,14 @@ Why this exists
 ---------------
 ComfyUI's ``/prompt`` API only accepts *API-format* graphs
 (``{node_id: {class_type, inputs}}``). The bridge keeps its own pre-converted,
-parameterized copies in ``config/comfyui-mcp/workflows/`` — which drift from the
-workflow you actually tuned in the ComfyUI UI (wrong LoRA, stale steps, etc.).
+parameterized copies of workflows, which drift from the workflow you actually
+tuned in the ComfyUI UI (wrong LoRA, stale steps, etc.).
+
+Since ADR-0050 the bridges build their libraries automatically from workflows
+saved in ComfyUI's ``mcp/family`` / ``mcp/owner`` folders
+(``comfyui_workflow_export.py`` converts them with the ComfyUI frontend's own
+``graphToPrompt`` and calls :func:`import_workflow` here). This CLI remains for
+ad-hoc imports from a render or an API-format JSON.
 
 Rather than re-implement ComfyUI's fragile UI->API conversion, we reuse
 ComfyUI's *own* authoritative conversion: every image/video ComfyUI renders
@@ -44,8 +50,8 @@ Rules that keep it correct and general:
     two untitled encoders (e.g. ``TextEncodeQwenImageEditPlus``) still expose
     ``prompt`` and ``negative_prompt``.
   * The graph's save ``filename_prefix`` is recorded as ``source_prefix`` in the
-    meta, so a later plain sync (status page) finds the newest render even when
-    the prefix isn't the workflow name with '_' -> '-'.
+    meta, so a later ``--from-output``-style re-import finds the newest render
+    even when the prefix isn't the workflow name with '_' -> '-'.
 
 Usage
 -----
@@ -54,9 +60,10 @@ Usage
     scripts/comfyui_workflow_import.py foo --from-api /path/exported_api.json --dry-run
 
 Changing which params are exposed changes the advertised tool schema, so after a
-first import (or a change to the exposed set) restart the bridges:
-    sudo systemctl restart comfyui-mcp comfyui-mcp-secure
-Content-only edits (LoRA/steps values) hot-reload with no restart.
+manual import into a bridge's library (or a change to the exposed set) restart
+that bridge (``sudo systemctl restart comfyui-mcp`` / ``comfyui-mcp-secure``).
+Content-only edits (LoRA/steps values) hot-reload with no restart. The
+exporter's watcher handles both cases itself.
 """
 
 from __future__ import annotations
@@ -621,6 +628,7 @@ def import_workflow(
     source: str,
     dest_dir: Path = DEFAULT_WORKFLOW_DIR,
     dry_run: bool = False,
+    extra_meta: Optional[dict] = None,
 ) -> dict:
     # Collapse to a bare filename-safe stem (no '.', '/', or '..' survive the
     # substitution), then independently re-verify with the normpath+startswith
@@ -647,6 +655,8 @@ def import_workflow(
     prefix = save_prefix(graph)
     if prefix:
         meta["source_prefix"] = prefix
+    if extra_meta:
+        meta.update(extra_meta)
     meta["hash"] = hashlib.sha256(templ_json.encode()).hexdigest()[:16]
     meta_json = json.dumps(meta, indent=2, sort_keys=True)
 

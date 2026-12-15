@@ -16,8 +16,10 @@ Read this first, then the detailed docs:
   (and `.gitignore`) are tracked.
   Everything else under `/srv/ai` (`models/`, `venvs/`, `src/`, `comfyui/`, `datasets/`) is **local & gitignored** — do not try to commit it.
   - **ComfyUI MCP workflows stay local** (owner policy, ADR-0012 addendum): never stage files in
-    `config/comfyui-mcp/workflows/` (the 8 tracked ones are a frozen snapshot; local edits stay
-    uncommitted) and add no new `!` lines for them in `.gitignore`.
+    `config/comfyui-mcp/workflows/` (the 8 tracked ones are a frozen snapshot, no longer served;
+    local edits stay uncommitted) and add no new `!` lines for them in `.gitignore`. Since ADR-0050
+    the bridges serve workflows saved in ComfyUI under `mcp/family` (open bridge, OWUI group
+    "Family") and `mcp/owner` (secure bridge, admin-only), auto-exported to `var/comfyui-mcp/`.
 - **Keep all work under `/srv/ai`.** Record design decisions as ADRs in `docs/adr/`.
 - **Commits:** append the trailer `Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>`.
 - Remote: `github.com/bradrlaw/ai-server` (**public** — keep secrets, tailnet IPs and other host identifiers out of tracked files).
@@ -70,7 +72,7 @@ Read this first, then the detailed docs:
 - **The status dashboard (`:9095`) needs the owner's sign-in (ADR-0027).**
   - Read-only `GET /status.json` / `/history.json` work without it from the host and
     containers (`curl -s 127.0.0.1:9095/status.json`).
-  - `POST /actions/*` (service start/stop, power caps, fp16, quiet hours, workflow sync)
+  - `POST /actions/*` (service start/stop, power caps, fp16, quiet hours)
     needs a browser session + same-origin + CSRF token, so agents can't call it — hand
     those changes to the user, or use the underlying config/CLI path.
   - Only the owner sets the password (`server-status-service.py --set-password`); don't
