@@ -63,6 +63,9 @@
   - Open WebUI here has no Redis, so it re-fetches tool-server specs on use, and new tools appear
     without restarting it.
 - The launcher puts a workflow's own description in front of the generic vendored tool description.
+- Multi-image workflows: the title tags `@input_image_2` / `@input_image_3` add optional extra
+  image inputs. Several Load Image nodes are never auto-bound to one `input_image`. An optional
+  image that ends up empty has its loader node and links removed before submission.
 - The status page's render-based **Sync** panel and `POST /actions/sync-workflow` are replaced by a
   read-only **ComfyUI MCP tools** panel, which lists each audience's tools, knobs, export time and
   errors. `comfyui_workflow_import.py` stays as the engine and a manual CLI.

@@ -1898,6 +1898,11 @@ different graph topologies (Z-Image Turbo vs Flux vs a LoRA style). For **multip
     `width`/`height`, `length`, `input_image`, …) when all candidate nodes agree. Otherwise tag the
     node title: `User Prompt @prompt`, `Load Image @input_image`, `@steps`, `@seed`. Inside a
     sub-graph, tag the inner node. A tool needs at least `prompt` or `input_image`.
+  - **Several Load Image nodes** (e.g. Qwen-Image-Edit's 3 reference images) are never auto-bound.
+    Tag them `@input_image`, `@input_image_2` and `@input_image_3`. The first is required; 2 and 3
+    are optional. If the caller omits one, the image saved in the workflow is used. If that is empty
+    too, the loader node and its links are dropped, so the slot goes unused (fine for optional inputs
+    like `TextEncodeQwenImageEditPlus` `image2`/`image3`).
   - **Updates:** editing values and saving hot-reloads. Adding, removing or renaming a workflow, or
     changing its knobs or description, restarts that bridge by itself once its renders finish (exit
     75 → systemd restart + mcpo bounce, a few seconds). No sudo, no Open WebUI restart.

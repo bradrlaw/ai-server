@@ -185,6 +185,11 @@ if os.getenv("COMFY_MCP_UI_DEFAULTS", "1").strip().lower() not in ("0", "false",
         if takes_image:
             desc += (" This workflow transforms an input image: describe the change in "
                      "'prompt' and pass the image as 'input_image'. " + _INPUT_IMAGE_HELP)
+            extra = [n for n in ("input_image_2", "input_image_3")
+                     if f"PARAM_{n.upper()}" in path.read_text()]
+            if extra:
+                desc += (" Optional extra reference images (same formats): "
+                         + ", ".join(f"'{n}'" for n in extra) + ".")
         return desc
 
     _wm.WorkflowManager._derive_description = _derive_description_with_image_help
@@ -265,7 +270,29 @@ if os.getenv("COMFY_MCP_UI_DEFAULTS", "1").strip().lower() not in ("0", "false",
                 if merged.get(name):
                     merged[name] = _upload_input_image(merged[name])
 
-        return _orig_render(self, definition, merged, defaults_manager)
+        workflow = _orig_render(self, definition, merged, defaults_manager)
+
+        # Extra reference images (input_image_2/3, optional) left empty: drop their
+        # loader nodes and the links into them, so the slot is simply unused
+        # (e.g. TextEncodeQwenImageEditPlus image2/image3) instead of failing
+        # ComfyUI validation on an empty filename.
+        if isinstance(workflow, dict):
+            drop = set()
+            for name, info in param_meta.items():
+                if (isinstance(info, dict) and info.get("kind") == "image"
+                        and name != "input_image" and not merged.get(name)):
+                    param = definition.parameters.get(name)
+                    drop.update(str(n) for n, _i in (param.bindings if param else []))
+            for nid in drop:
+                workflow.pop(nid, None)
+            if drop:
+                for node in workflow.values():
+                    ins = node.get("inputs") if isinstance(node, dict) else None
+                    if isinstance(ins, dict):
+                        for k in [k for k, v in ins.items()
+                                  if isinstance(v, list) and len(v) == 2 and str(v[0]) in drop]:
+                            del ins[k]
+        return workflow
 
     _wm.WorkflowManager.render_workflow = _render_with_ui_defaults
     print("[comfyui-mcp] UI-defaults workflow patches active "
