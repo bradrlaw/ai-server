@@ -26,6 +26,10 @@ Rules:
     the error is recorded in ``<dest>/.export-state`` (shown on the status page).
   * Only files this exporter wrote (meta ``exported_from``) are ever deleted.
   * API-format JSON dropped into the folder is used as-is (no browser).
+  * Every valid workflow's clean API graph (saved values, no placeholders) is also
+    written to ``<dest>/graphs/<id>.json`` for the generic ``get_workflow_json`` /
+    ``run_workflow_json`` bridge tools. A workflow with no detectable prompt / input
+    image gets no per-workflow tool but is still served there ("graph_only").
 
 Runs under the Playwright venv (the bridge launcher calls it; see
 comfyui-mcp-launch.py COMFY_MCP_EXPORT_SOURCE):
@@ -61,6 +65,9 @@ import comfyui_workflow_import as cwi  # noqa: E402
 
 # Deliberately not *.json: the bridge loads every *.json in its dir (dotfiles too).
 STATE_FILE = ".export-state"
+# Reference API graphs for the generic workflow-JSON tools. A subfolder, so the
+# bridge's non-recursive *.json glob doesn't turn them into tools.
+GRAPHS_DIR = "graphs"
 NOTE_TYPES = {"Note", "MarkdownNote"}
 _DESC_TITLE_RE = re.compile(r"mcp|description", re.I)
 PAGE_TIMEOUT_MS = 60_000
@@ -165,12 +172,45 @@ def exported_tools(dest: Path) -> dict[str, str]:
     return out
 
 
-def remove_tool(dest: Path, tid: str) -> None:
-    for suffix in (".json", ".meta.json"):
+def remove_tool(dest: Path, tid: str, graph: bool = True) -> None:
+    """Delete a per-workflow tool (template + meta) and, unless graph=False, its
+    reference graph."""
+    paths = [dest / f"{tid}.json", dest / f"{tid}.meta.json"]
+    if graph:
+        paths.append(dest / GRAPHS_DIR / f"{tid}.json")
+    for path in paths:
         try:
-            (dest / f"{tid}{suffix}").unlink()
+            path.unlink()
         except FileNotFoundError:
             pass
+
+
+def exported_graphs(dest: Path) -> dict[str, str]:
+    """{workflow id: exported_from} for every reference graph this script wrote."""
+    out: dict[str, str] = {}
+    gdir = dest / GRAPHS_DIR
+    if not gdir.is_dir():
+        return out
+    for path in gdir.glob("*.json"):
+        try:
+            rec = json.loads(path.read_text())
+        except (OSError, json.JSONDecodeError):
+            continue
+        src = rec.get("exported_from") if isinstance(rec, dict) else None
+        if src:
+            out[path.stem] = src
+    return out
+
+
+def write_graph(dest: Path, tid: str, record: dict) -> None:
+    """Atomically write the reference API graph that get/run_workflow_json serve."""
+    gdir = dest / GRAPHS_DIR
+    gdir.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=gdir, prefix=f".{tid}.", suffix=".tmp")
+    with os.fdopen(fd, "w") as fh:
+        json.dump(record, fh, indent=1, sort_keys=True)
+        fh.write("\n")
+    os.replace(tmp, gdir / f"{tid}.json")
 
 
 async def convert_ui_graphs(base: str, token: str, workflows: dict[str, dict]) -> dict[str, Any]:
@@ -280,14 +320,25 @@ def run(src: Path, dest: Path, base: str, label: str, force: bool = False) -> tu
         if owner_of.get(tid) != Path(rel).name:
             remove_tool(dest, tid)
             summary["removed"].append(tid)
+    for tid, rel in sorted(exported_graphs(dest).items()):
+        if owner_of.get(tid) != Path(rel).name:
+            # Graph only: a tool file of that id not claimed above isn't ours to delete.
+            (dest / GRAPHS_DIR / f"{tid}.json").unlink(missing_ok=True)
+            if tid not in summary["removed"]:
+                summary["removed"].append(tid)
     for fname in list(files_state):
         if fname not in sources:
             files_state.pop(fname)
 
-    todo = {f: i for f, i in sources.items()
-            if force or files_state.get(f, {}).get("sha") != i["sha"]
-            or files_state.get(f, {}).get("status") != "ok"
-            or not (dest / f"{i['tool']}.json").exists()}
+    def _current(f: str, i: dict) -> bool:
+        st = files_state.get(f, {})
+        if st.get("sha") != i["sha"] or not (dest / GRAPHS_DIR / f"{i['tool']}.json").exists():
+            return False
+        if st.get("status") == "ok":
+            return (dest / f"{i['tool']}.json").exists()
+        return st.get("status") == "graph_only"
+
+    todo = {f: i for f, i in sources.items() if force or not _current(f, i)}
     summary["unchanged"] = sorted(sources[f]["tool"] for f in sources if f not in todo)
 
     if todo:
@@ -342,14 +393,29 @@ def run(src: Path, dest: Path, base: str, label: str, force: bool = False) -> tu
                               extra_meta={"exported_from": rel, "source_sha": info["sha"],
                                           "name": info["path"].stem, "description": desc})
                 try:
+                    # Every valid workflow is runnable through run_workflow_json, even
+                    # when no simple per-workflow tool can be derived from it.
+                    write_graph(dest, tid, {
+                        "workflow_id": tid, "name": info["path"].stem,
+                        "description": descs.get(fname) or "",
+                        "exported_from": rel, "source_sha": info["sha"],
+                        "exported_at": rec["checked_at"], "graph": graph})
+                    rec["graph"] = True
                     # Dry run first so a broken edit never overwrites the last good export.
                     rep = cwi.import_workflow(tid, graph, f"workflow:{rel}", dry_run=True, **kwargs)
                     if not {"prompt", "input_image"} & set(rep["exposed"]):
                         why = "; ".join(f"{k}: {v}" for k, v in sorted(rep["skipped"].items()))
-                        err = ("no prompt or input image found, so chat couldn't steer it. "
-                               "Add @prompt to the title of the node holding the prompt text "
-                               "(and @input_image to the Load Image node)"
-                               + (f" [skipped: {why}]" if why else ""))
+                        # Not an error: the workflow is served as JSON only. Drop a
+                        # per-workflow tool left over from an earlier version.
+                        if tid in exported_tools(dest):
+                            remove_tool(dest, tid, graph=False)
+                        rec.update(status="graph_only", exported_at=rec["checked_at"],
+                                   exposed=[], skipped=rep["skipped"], required=[],
+                                   note=("JSON only (run_workflow_json): no prompt or input "
+                                         "image found for a simple tool. Add @prompt / "
+                                         "@input_image title tags to get one"
+                                         + (f" [skipped: {why}]" if why else "")))
+                        summary["exported"].append(tid)
                     else:
                         rep = cwi.import_workflow(tid, graph, f"workflow:{rel}", **kwargs)
                         rec.update(status="ok", exported_at=rec["checked_at"],
@@ -362,6 +428,7 @@ def run(src: Path, dest: Path, base: str, label: str, force: bool = False) -> tu
                 prev = files_state.get(fname, {})
                 rec.update(status="error", error=err,
                            live_export=(dest / f"{tid}.json").exists(),
+                           graph=(dest / GRAPHS_DIR / f"{tid}.json").exists(),
                            exported_at=prev.get("exported_at"))
                 summary["errors"][fname] = err
             files_state[fname] = rec

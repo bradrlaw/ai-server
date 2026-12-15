@@ -46,8 +46,8 @@
   - Tool id = the file stem, normalized like the bridge does (`Wan22-I2V Remix.json` →
     `wan22_i2v_remix`). The tool description comes from a Note / Markdown Note titled "MCP…" or
     "…description…".
-  - A workflow with neither a `prompt` nor an `input_image` knob is refused, with a hint to add
-    `@prompt`.
+  - A workflow with neither a `prompt` nor an `input_image` knob gets no dedicated tool, with a hint
+    to add `@prompt`. Since ADR-0051 it is still served as JSON ("graph_only").
   - A failed re-export leaves the last good export live. The error goes to
     `<library>/.export-state`, which the status page reads.
   - Exports whose saved workflow is gone are deleted. Only files carrying the exporter's
@@ -99,6 +99,9 @@
     not used. Add it only if per-user audit or enforcement inside a bridge is needed.
   - Other tool servers (time, fetch, browser-fetch, …) are still admin-only. Grant them to Family
     separately if wanted.
+
+- 2026-12-15: ADR-0051 adds generic `list_workflow_json` / `get_workflow_json` /
+  `run_workflow_json` tools on both bridges for workflows with many or unusual inputs.
 
 ## Alternatives considered
 - **One bridge, filter per user via forwarded identity headers.** OWUI lists one spec per

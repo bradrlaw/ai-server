@@ -766,7 +766,8 @@ def collect_workflows() -> list:
     """One entry per audience library (WORKFLOW_TOOL_DIRS), read-only.
 
     {audience, bridge, dir, source, last_run, tools: [{id, source_file, exposed,
-     required, skipped, exported_at, status, error, live}]}. Tools come from the
+     required, skipped, exported_at, status, error, note, live, json}]}. status is ok
+    (own tool + JSON), graph_only (run_workflow_json only) or error. Tools come from the
     exporter's state file (.export-state, keyed by saved workflow file) so a workflow
     that failed to export still shows up with its error; a library with no state yet
     lists whatever *.meta.json it holds.
@@ -797,7 +798,9 @@ def collect_workflows() -> list:
                     "exported_at": rec.get("exported_at"),
                     "status": rec.get("status") or "?",
                     "error": rec.get("error"),
+                    "note": rec.get("note"),
                     "live": bool(tid) and (d / f"{tid}.json").exists(),
+                    "json": bool(tid) and (d / "graphs" / f"{tid}.json").exists(),
                 })
         elif d.is_dir():
             for meta_path in sorted(d.glob("*.meta.json")):
@@ -811,7 +814,8 @@ def collect_workflows() -> list:
                     "exposed": sorted((meta.get("params") or {}).keys()),
                     "required": meta.get("required") or [], "skipped": {},
                     "exported_at": meta.get("updated_at"), "status": "ok", "error": None,
-                    "live": (d / f"{tid}.json").exists(),
+                    "note": None, "live": (d / f"{tid}.json").exists(),
+                    "json": (d / "graphs" / f"{tid}.json").exists(),
                 })
         out.append({
             "audience": audience,
@@ -2652,11 +2656,13 @@ function renderWorkflows(d){
     const rows=tools.map(t=>{
       let st;
       if(t.status==='ok') st='<span class="pill ok">live</span>';
-      else { nErr++; st='<span class="pill bad">error</span>'+(t.live?' <span class="hsub">previous export still live</span>':''); }
+      else if(t.status==='graph_only') st='<span class="pill idle">JSON only</span>';
+      else { nErr++; st='<span class="pill bad">error</span>'+((t.live||t.json)?' <span class="hsub">previous export still live</span>':''); }
       const sk=Object.keys(t.skipped||{});
       const exposed=(t.exposed||[]).map(k=>(t.required||[]).includes(k)?'<b>'+esc(k)+'</b>':esc(k)).join(', ')||'<span class="sub">—</span>';
       let detail='';
       if(t.error) detail+='<div class="sub" style="color:#e06c6c">'+esc(t.error)+'</div>';
+      if(t.note) detail+='<div class="hsub">'+esc(t.note)+'</div>';
       if(sk.length) detail+='<div class="hsub">not exposed: '+sk.map(k=>esc(k)+' ('+esc(t.skipped[k])+')').join('; ')+'</div>';
       return `<tr><td><b>${esc(t.id||'?')}</b><br><span class="hsub">${esc(t.source_file||'')}</span></td><td>${st}<br><span class="hsub">${ts(t.exported_at)}</span></td><td class="sub">${exposed}${detail}</td></tr>`;
     });
@@ -2666,7 +2672,8 @@ function renderWorkflows(d){
     const body=rows.length
       ? '<table><tr><th>Tool</th><th>State</th><th>Chat can set (<b>bold</b> = required)</th></tr>'+rows.join('')+'</table>'
       : '<div class="sub">No tools — save a workflow into <b>mcp/'+esc(l.audience)+'/</b> in ComfyUI.</div>';
-    return head+body;
+    const foot=rows.length?'<div class="hsub" style="margin-top:4px">Every workflow here can also be fetched and run as JSON (list_workflow_json / get_workflow_json / run_workflow_json).</div>':'';
+    return head+body+foot;
   });
   document.getElementById('wfsyncmsg').textContent=nErr?(nErr+' export error'+(nErr>1?'s':'')):'';
   document.getElementById('wfsync').innerHTML=blocks.join('');

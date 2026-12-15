@@ -20,6 +20,7 @@ Read this first, then the detailed docs:
     local edits stay uncommitted) and add no new `!` lines for them in `.gitignore`. Since ADR-0050
     the bridges serve workflows saved in ComfyUI under `mcp/family` (open bridge, OWUI group
     "Family") and `mcp/owner` (secure bridge, admin-only), auto-exported to `var/comfyui-mcp/`.
+    Any of them also runs via `get_workflow_json` / `run_workflow_json` (graph edits; ADR-0051).
 - **Keep all work under `/srv/ai`.** Record design decisions as ADRs in `docs/adr/`.
 - **Commits:** append the trailer `Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>`.
 - Remote: `github.com/bradrlaw/ai-server` (**public** — keep secrets, tailnet IPs and other host identifiers out of tracked files).

@@ -226,9 +226,13 @@ if os.getenv("COMFY_MCP_UI_DEFAULTS", "1").strip().lower() not in ("0", "false",
                 raw = r.content
             # Content-addressed name: ComfyUI's /view?filename=... links would
             # otherwise all upload as "view", overwriting each other.
-            ext = next((e for sig, e in _IMAGE_SIGS if raw.startswith(sig)), ".png")
+            ext = next((e for sig, e in _IMAGE_SIGS if raw.startswith(sig)), None)
             if ext == ".webp" and raw[8:12] != b"WEBP":
-                ext = ".png"
+                ext = None
+            if ext is None:
+                # Only real images: the bridge can reach localhost-only services, and
+                # whatever it stores is readable back through ComfyUI's /view.
+                raise ValueError("not a PNG/JPEG/WebP/GIF image")
             fname = f"mcp_{_hashlib.sha256(raw).hexdigest()[:16]}{ext}"
             files = {"image": (fname, _io.BytesIO(raw), "application/octet-stream")}
             resp = requests.post(f"{_COMFY_URL}/upload/image", files=files,
@@ -553,6 +557,32 @@ server.mcp.settings.transport_security = TransportSecuritySettings(
     allowed_hosts=_allowed,
     allowed_origins=["*"],
 )
+
+# Generic workflow-JSON tools: list_workflow_json / get_workflow_json /
+# run_workflow_json over the exporter's reference graphs (<workflow dir>/graphs).
+# COMFY_MCP_CUSTOM_GRAPHS=full (owner bridge) also accepts arbitrary API graphs;
+# the default "edits" only changes existing inputs of a saved workflow.
+if os.getenv("COMFY_MCP_JSON_TOOLS", "1").strip().lower() not in ("0", "false", "no", "off"):
+    sys.path.insert(0, SCRIPTS_DIR)
+    import comfyui_mcp_json_tools as _jt  # noqa: E402
+    import tools.helpers as _jt_helpers  # noqa: E402
+
+    _jt_full = os.getenv("COMFY_MCP_CUSTOM_GRAPHS", "edits").strip().lower() in (
+        "full", "1", "true", "yes", "on")
+    _jt.register(server.mcp, _jt.JsonTools(
+        comfy_url=os.getenv("COMFYUI_URL", "http://127.0.0.1:8188"),
+        workflow_dir=os.getenv("COMFY_MCP_WORKFLOW_DIR", os.path.join(SRC, "workflows")),
+        full_graphs=_jt_full,
+        comfyui_client=server.comfyui_client,
+        asset_registry=server.asset_registry,
+        # Looked up per call so the inline-preview patch above stays in effect.
+        build_response=lambda *a, **k: _jt_helpers.register_and_build_response(*a, **k),
+        guess_outputs=server.workflow_manager._guess_output_preferences,
+        public_base=lambda: server.asset_registry.comfyui_base_url,
+        max_upload_mb=int(os.getenv("COMFY_MCP_MAX_UPLOAD_MB", "512")),
+    ))
+    print(f"[comfyui-mcp] workflow JSON tools active (custom graphs: "
+          f"{'full' if _jt_full else 'edits only'})", flush=True)
 
 if _EXPORT_SOURCE:
     _ex_threading.Thread(target=_ex_loop, name="workflow-export", daemon=True).start()

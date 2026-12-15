@@ -27,6 +27,8 @@ Environment=COMFY_MCP_AUTH_TOKEN_FILE=/srv/ai/comfyui/login/PASSWORD
 # when the tool list changes, so systemd restarts it with the new tools.
 Environment=COMFY_MCP_EXPORT_SOURCE=/srv/ai/comfyui/user/default/workflows/mcp/owner
 Environment=COMFY_MCP_WORKFLOW_DIR=/srv/ai/var/comfyui-mcp/owner
+# Generic workflow-JSON tools (list/get/run_workflow_json); owner: run_workflow_json also accepts any API graph / structural edits.
+Environment=COMFY_MCP_CUSTOM_GRAPHS=full
 # Bind on all IPv4 interfaces, but the kernel-level IPAddressAllow/Deny below only
 # lets in localhost (aichat bridge, ExecStartPost probe) and the dedicated internal
 # Docker network "mcp-secure" (mcpo) — NOT the LAN/Tailscale (ADR-0026). 0.0.0.0

@@ -1903,11 +1903,29 @@ different graph topologies (Z-Image Turbo vs Flux vs a LoRA style). For **multip
     are optional. If the caller omits one, the image saved in the workflow is used. If that is empty
     too, the loader node and its links are dropped, so the slot goes unused (fine for optional inputs
     like `TextEncodeQwenImageEditPlus` `image2`/`image3`).
+  - **Any number of inputs (10 reference images, videos, audio): the workflow-JSON tools (ADR-0051).**
+    Every exported workflow is also written as its full API graph to `<library>/graphs/<id>.json`. A
+    workflow with no `prompt`/`input_image` knob gets no dedicated tool but is still exported as
+    **JSON only** (status page pill). Chat then calls:
+    1. `list_workflow_json()` returns ids, descriptions and file-input counts; `runnable: false` if a
+       model or node pack is missing.
+    2. `get_workflow_json(id)` returns the `graph` (`{node_id: {class_type, inputs, _meta.title}}`), a
+       `file_inputs` list (every image/video/audio loader) and any `problems`.
+    3. `run_workflow_json(workflow_id=id, edits={"514": {"image": "<url>"}, "459:500": {"prompt":
+       "…"}})` sets only those values. File inputs take http(s) URLs or `data:` URIs, which are
+       uploaded. Loaders left `""` are removed with anything that needs them, and unedited seeds are
+       randomized. The response lists `applied` changes and every saved file in `outputs`.
+    - **Family bridge = `edits` mode:** only existing, unwired values of a family workflow can change.
+      No new nodes, inputs or links, no model-file changes, and fetched files must really be
+      image/video/audio. **Owner bridge = `full` mode:** edits may add, link or delete (`null`) inputs
+      and swap models, or pass a whole API `graph=`. Set per unit with `COMFY_MCP_CUSTOM_GRAPHS`
+      (`COMFY_MCP_JSON_TOOLS=0` turns the tools off).
+    - Missing models or node types are refused before queueing, with the installed choices. ComfyUI
+      itself would run only the outputs that validate and report success with no image.
   - **Updates:** editing values and saving hot-reloads. Adding, removing or renaming a workflow, or
     changing its knobs or description, restarts that bridge by itself once its renders finish (exit
     75 → systemd restart + mcpo bounce, a few seconds). No sudo, no Open WebUI restart.
-  - **Errors** (missing node pack on that instance, no output node, no prompt/input_image knob)
-    keep the last good version live. They show on the status page's **ComfyUI MCP tools** panel and in
+  - **Errors** (missing node pack on that instance, no output node) keep the last good version live. They show on the status page's **ComfyUI MCP tools** panel and in
     `journalctl -u comfyui-mcp` / `-u comfyui-mcp-secure`. Failed workflows are retried every 10 min,
     or on the next save.
   - **Grant family access:** in Open WebUI → Admin → Users → Groups, add the person to **Family**.
@@ -1934,7 +1952,8 @@ different graph topologies (Z-Image Turbo vs Flux vs a LoRA style). For **multip
     **If the LAN IP changes, update both.**
 
   Check everything with `scripts/verify-mcp-lockdown.sh` (read-only; the installer runs it).
-- **Tools:** per-style (`z_image_turbo`, …), plus `generate_image`, `run_workflow`,
+- **Tools:** per-style (`z_image_turbo`, …), `list_workflow_json` / `get_workflow_json` /
+  `run_workflow_json` (above), plus `generate_image`, `run_workflow`,
   `list_workflows`, `list_models`, async jobs (`get_job`, `get_queue_status`, `cancel_job`),
   `regenerate`, `view_image` (inline base64), `list_assets`, `get_asset_metadata`,
   `get/set_defaults`, publish tools. Long renders return `{"status":"running","prompt_id":…}` —

@@ -22,6 +22,8 @@ Environment=COMFYUI_URL=http://127.0.0.1:8188
 # when the tool list changes, so systemd restarts it with the new tools.
 Environment=COMFY_MCP_EXPORT_SOURCE=/srv/ai/comfyui/user/default/workflows/mcp/family
 Environment=COMFY_MCP_WORKFLOW_DIR=/srv/ai/var/comfyui-mcp/family
+# Generic workflow-JSON tools (list/get/run_workflow_json); family: run_workflow_json only edits existing inputs of saved family workflows.
+Environment=COMFY_MCP_CUSTOM_GRAPHS=edits
 # Bind on all interfaces so the mcpo container reaches it via host.docker.internal.
 # The server has NO auth (like ComfyUI) — acceptable on the private LAN/Tailscale only.
 Environment=FASTMCP_HOST=0.0.0.0
