@@ -59,6 +59,16 @@
   | `comfyui-mcp` (family, open `:8188`) | `edits` | `workflow_id` + edits to **existing, unwired** scalar inputs of that saved workflow. No `graph`, no new inputs or links, no deletions, no model-file changes (any dropdown that lists model files, even if it was saved as `None`, and any `.safetensors`/`.gguf`/... value). Strings are capped at 50k. |
   | `comfyui-mcp-secure` (owner, secure `:8189`) | `full` | Anything: a whole `graph`, new inputs, links, `null` to delete an input, model swaps. |
 
+- **Model browser, owner bridge only:** `list_model_files(folder="")` lists one level of ComfyUI's
+  model tree per call, using ComfyUI's own `/models` and `/experiment/models/<folder>` APIs, so
+  extra model paths, symlinked cold storage and the secure login all work. `""` returns the model folder
+  types with file counts. `"loras"` or `"loras/qwenedit"` returns sub-folders (with counts) and files
+  (`path` = the exact loader value, size, date). Clients walk the tree with repeated calls. The
+  family bridge doesn't get it: it can't swap models, and the list would show every model and LoRA
+  name to family chats.
+- Validation errors suggest the installed path when the same file name sits in another sub-folder
+  (e.g. a saved `qwen_image_2.1_turbo_int8_convrot.safetensors` that is installed as
+  `qwen/qwen_image_2.1_turbo_int8_convrot.safetensors`).
 - The per-workflow tools from ADR-0050 stay. They are the simple path for one-prompt / one-image use.
 
 ## Consequences

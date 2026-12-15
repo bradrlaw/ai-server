@@ -1918,7 +1918,9 @@ different graph topologies (Z-Image Turbo vs Flux vs a LoRA style). For **multip
     - **Family bridge = `edits` mode:** only existing, unwired values of a family workflow can change.
       No new nodes, inputs or links, no model-file changes, and fetched files must really be
       image/video/audio. **Owner bridge = `full` mode:** edits may add, link or delete (`null`) inputs
-      and swap models, or pass a whole API `graph=`. Set per unit with `COMFY_MCP_CUSTOM_GRAPHS`
+      and swap models, or pass a whole API `graph=`. It also has `list_model_files(folder)` to browse
+      the model tree one level per call (`""` → folder types, `"loras"` → sub-folders + files, whose
+      `path` is the exact loader value). Set per unit with `COMFY_MCP_CUSTOM_GRAPHS`
       (`COMFY_MCP_JSON_TOOLS=0` turns the tools off).
     - Missing models or node types are refused before queueing, with the installed choices. ComfyUI
       itself would run only the outputs that validate and report success with no image.

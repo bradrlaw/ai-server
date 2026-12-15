@@ -52,7 +52,8 @@ import threading
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
-from urllib.parse import parse_qs, urlencode, urlsplit
+from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 import requests  # the launcher patches requests with the ComfyUI login token
 
@@ -67,6 +68,7 @@ _NO_UPLOAD_CLASSES = {"LoadImageOutput", "Painter"}
 _FALLBACK_FILE_INPUTS = {"image": "image", "video": "video", "audio": "audio", "file": "file"}
 _KIND_DEFAULT_EXT = {"image": ".png", "video": ".mp4", "audio": ".wav", "file": ".bin"}
 _MAX_STR = 50_000
+_MAX_LIST = 500
 
 
 def _sniff_ext(raw: bytes) -> Optional[str]:
@@ -183,6 +185,13 @@ class JsonTools:
                     or (spec_all.get("optional") or {}).get(inp)
                 opts = self._combo_options(spec)
                 if opts is not None and val not in opts:
+                    base = str(val).replace("\\", "/").rsplit("/", 1)[-1]
+                    alt = [o for o in opts if isinstance(o, str)
+                           and o.replace("\\", "/").rsplit("/", 1)[-1] == base]
+                    if alt:
+                        errs.append(f"node {nid} ({ct}).{inp}: {val!r} not found; the same file "
+                                    f"is installed as {alt[0]!r}")
+                        continue
                     errs.append(f"node {nid} ({ct}).{inp}: {val!r} is not available here "
                                 f"(choices: {', '.join(map(str, opts[:12]))}"
                                 f"{', ...' if len(opts) > 12 else ''})")
@@ -224,6 +233,64 @@ class JsonTools:
         """A dropdown that lists model files (even if the saved value is e.g. "None")."""
         opts = self._combo_options(self.input_spec(class_type, input_name))
         return bool(opts) and any(isinstance(o, str) and _MODEL_FILE_RE.search(o) for o in opts)
+
+    # ------------------------------------------------------------------ models
+    def _get_json(self, path: str) -> Any:
+        r = requests.get(f"{self.comfy_url}{path}", timeout=30)
+        r.raise_for_status()
+        return r.json()
+
+    def list_model_files(self, folder: str = "") -> dict:
+        """One level of ComfyUI's model tree, from its own /models API (so extra model
+        paths and symlinked cold storage are included)."""
+        parts = [p for p in str(folder or "").replace("\\", "/").strip().strip("/").split("/") if p]
+        if any(p in (".", "..") for p in parts):
+            raise ValueError("folder must be a model folder path like 'loras' or 'loras/qwenedit'")
+        types = self._get_json("/models")
+        if not parts:
+            def count(t: str) -> tuple:
+                try:
+                    return t, len(self._get_json(f"/experiment/models/{quote(t)}"))
+                except Exception:  # noqa: BLE001
+                    return t, None
+            with ThreadPoolExecutor(8) as ex:
+                counts = dict(ex.map(count, types))
+            rows = [{"folder": t, "files": counts[t]} for t in types if counts.get(t)]
+            return {"folder": "", "folders": rows,
+                    "empty_folders": [t for t in types if not counts.get(t)],
+                    "next": "list_model_files(folder) to see a folder's files and sub-folders"}
+        top = parts[0]
+        if top not in types:
+            raise ValueError(f"unknown model folder {top!r}; folders: {', '.join(types)}")
+        prefix = "/".join(parts[1:])
+        prefix = prefix + "/" if prefix else ""
+        seen, subdirs, files = set(), {}, []
+        for item in self._get_json(f"/experiment/models/{quote(top)}"):
+            name = str(item.get("name", "")).replace("\\", "/")
+            if name in seen or not name.startswith(prefix):
+                continue
+            seen.add(name)
+            rest = name[len(prefix):]
+            if "/" in rest:
+                d = rest.split("/", 1)[0]
+                subdirs[d] = subdirs.get(d, 0) + 1
+                continue
+            rec = {"name": rest, "path": name}
+            if isinstance(item.get("size"), (int, float)):
+                rec["size_gb"] = round(item["size"] / 1e9, 2)
+            if isinstance(item.get("modified"), (int, float)):
+                rec["modified"] = time.strftime("%Y-%m-%d", time.gmtime(item["modified"]))
+            files.append(rec)
+        if prefix and not files and not subdirs:
+            raise ValueError(f"no such folder: {'/'.join(parts)}")
+        files.sort(key=lambda r: r["name"].lower())
+        out = {"folder": "/".join(parts),
+               "folders": [{"name": d, "folder": "/".join(parts + [d]), "files": n}
+                           for d, n in sorted(subdirs.items(), key=lambda kv: kv[0].lower())],
+               "files": files[:_MAX_LIST], "file_count": len(files)}
+        if len(files) > _MAX_LIST:
+            out["truncated"] = True
+        return out
 
     def required_inputs(self, class_type: str) -> set:
         oi = self.object_info() or {}
@@ -561,3 +628,22 @@ def register(mcp, tools: JsonTools) -> None:
             return resp
         except Exception as exc:  # noqa: BLE001 - return a readable error to the model
             return {"error": str(exc), "applied": report}
+
+    if tools.full:
+        # Owner bridge only (ADR-0051 addendum): model swaps are allowed there, and the
+        # listing names every installed model/LoRA, which family chats don't need.
+        @mcp.tool()
+        def list_model_files(folder: str = "") -> dict:
+            """Browse the ComfyUI model files on this server, one folder level per call.
+
+            folder="" lists the model folder types (checkpoints, loras, diffusion_models,
+            text_encoders, vae, ...) with file counts. folder="loras" lists that folder's
+            sub-folders and files; folder="loras/qwenedit" goes one level deeper, and so on.
+            Each file's `path` is the exact value to put in a loader input of the graph
+            (e.g. LoraLoaderModelOnly.lora_name, UNETLoader.unet_name, CLIPLoader.clip_name,
+            VAELoader.vae_name) when editing with run_workflow_json.
+            """
+            try:
+                return tools.list_model_files(folder)
+            except Exception as exc:  # noqa: BLE001
+                return {"error": str(exc)}
