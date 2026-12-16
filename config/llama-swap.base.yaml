@@ -220,7 +220,8 @@ models:
   # Balanced tune reasons before answering); roleplay/creative-writing focus.
   # Vision via --mmproj; MTP speculative decoding (Unsloth draft head) for ~60%
   # faster generation with identical output. Tuned sampling per the model card.
-  # ttl unloads it so `small` reclaims the card.
+  # ttl (1 h) unloads it so `small` reclaims the card; the server-status keeper
+  # re-warms `small` once idx0 is empty. Not shorter: an unload drops the prompt cache.
   # TEMPORARY (2026-07-27): idx0 is the 12GB GTX Titan X stopgap (P100 died, ECC).
   # 128k ctx OOMs on 12GB, so ctx dropped to 32768. This tune also loads a BF16
   # mmproj (vision) on top of ~7.4GB Q4_K_M weights, so it is the tightest of the
@@ -231,7 +232,7 @@ models:
   "small-uncensored":
     name: "Gemma-4-12B Uncensored — reasoning chat + vision"
     description: "Uncensored/abliterated Gemma-4-12B on the idx0 Titan X stopgap; reasoning on, vision (mmproj). Shares idx0 with small (mutually exclusive). Ctx 32k, MTP draft disabled (crashes on Maxwell)."
-    ttl: 600
+    ttl: 3600
     env:
       - "CUDA_DEVICE_ORDER=PCI_BUS_ID"
       - "CUDA_VISIBLE_DEVICES=0"
@@ -254,11 +255,14 @@ models:
   # So this block mirrors `chat` exactly: same Q8_0 engram (--ple), same mmproj,
   # same ctx/KV/MTP, effort pinned low. The -00002 shard in this directory is a
   # symlink to the stock one (unchanged upstream, same sha256). Shares idx1 with
-  # `coding` (evicts it); ttl hands the card back.
+  # `coding` (evicts it); ttl hands the card back. ttl is 1 h, not 10 min: an
+  # unload drops the KV/prompt cache, so a long chat resumed after a short break
+  # re-prefilled ~180k tokens (~3.5 min). Nothing re-warms `coding` on idx1 after
+  # the unload, and a coding request or ComfyUI render still evicts it on demand.
   "chat-uncensored":
     name: "Qwen4-35B-A3B Uncensored (Heretic v3, UD-Q4_K_XL + MTP) — chat"
     description: "Uncensored general chat MoE (Heretic v3 edit of Qwen4-35B-A3B), 192K ctx, vision, MTP. Single V100 (idx1); evicts coding."
-    ttl: 600
+    ttl: 3600
     env:
       - "CUDA_DEVICE_ORDER=PCI_BUS_ID"
       - "CUDA_VISIBLE_DEVICES=1"
