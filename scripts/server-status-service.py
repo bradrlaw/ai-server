@@ -2122,6 +2122,14 @@ _HTML = """<!doctype html>
   .spark path { vector-effect: non-scaling-stroke; }
   .cur { display:inline-block; min-width:52px; text-align:right; font-variant-numeric:tabular-nums; margin-left:6px; color:#cdd6e4; }
   .hsub { color:#8b95a7; font-size:11px; }
+  details.wflib { margin:6px 0; border:1px solid #232a36; border-radius:8px; }
+  details.wflib > summary { cursor:pointer; padding:6px 8px; list-style:none; user-select:none; }
+  details.wflib > summary::-webkit-details-marker { display:none; }
+  details.wflib > summary::before { content:'▸'; display:inline-block; width:14px; color:#8b95a7; }
+  details.wflib[open] > summary::before { content:'▾'; }
+  details.wflib > .wfbody { padding:0 8px 8px; }
+  .wfscroll { max-height:360px; overflow-y:auto; }
+  .wfscroll th { position:sticky; top:0; background:#151922; z-index:1; }
   button.act { background:#1c2635; color:#cdd6e4; border:1px solid #2c3a4f; border-radius:6px;
     padding:3px 10px; font-size:12px; cursor:pointer; margin-left:6px; font-family:inherit; }
   button.act:hover { background:#243247; }
@@ -2667,17 +2675,41 @@ function renderWorkflows(d){
       return `<tr><td><b>${esc(t.id||'?')}</b><br><span class="hsub">${esc(t.source_file||'')}</span></td><td>${st}<br><span class="hsub">${ts(t.exported_at)}</span></td><td class="sub">${exposed}${detail}</td></tr>`;
     });
     const lr=l.last_run||{};
-    const head='<div style="margin:6px 0 4px"><b>'+esc(l.audience)+'</b> <span class="hsub">→ '+esc(l.bridge||l.dir)
-      +(lr.at?(' · last check '+ts(lr.at)+(lr.result&&lr.result!=='ok'?' ('+esc(lr.result)+')':'')):' · not exported yet')+'</span></div>';
+    const libErr=tools.filter(t=>t.status!=='ok'&&t.status!=='graph_only').length;
+    const count=tools.length+' tool'+(tools.length===1?'':'s')
+      +(libErr?' · <span style="color:#e07f7f">'+libErr+' error'+(libErr>1?'s':'')+'</span>':'');
+    const head='<b>'+esc(l.audience)+'</b> <span class="sub">'+count+'</span> <span class="hsub">→ '+esc(l.bridge||l.dir)
+      +(lr.at?(' · last check '+ts(lr.at)+(lr.result&&lr.result!=='ok'?' ('+esc(lr.result)+')':'')):' · not exported yet')+'</span>';
     const body=rows.length
-      ? '<table><tr><th>Tool</th><th>State</th><th>Chat can set (<b>bold</b> = required)</th></tr>'+rows.join('')+'</table>'
+      ? '<div class="wfscroll" data-aud="'+esc(l.audience)+'"><table><tr><th>Tool</th><th>State</th><th>Chat can set (<b>bold</b> = required)</th></tr>'+rows.join('')+'</table></div>'
       : '<div class="sub">No tools — save a workflow into <b>mcp/'+esc(l.audience)+'/</b> in ComfyUI.</div>';
     const foot=rows.length?'<div class="hsub" style="margin-top:4px">Every workflow here can also be fetched and run as JSON (list_workflow_json / get_workflow_json / run_workflow_json).</div>':'';
-    return head+body+foot;
+    // Collapsed by default; a library with export errors opens itself until you close it.
+    const saved=WF_OPEN[l.audience];
+    const open=saved===undefined?libErr>0:saved;
+    return '<details class="wflib" data-aud="'+esc(l.audience)+'"'+(open?' open':'')+'><summary>'+head
+      +'</summary><div class="wfbody">'+body+foot+'</div></details>';
   });
   document.getElementById('wfsyncmsg').textContent=nErr?(nErr+' export error'+(nErr>1?'s':'')):'';
-  document.getElementById('wfsync').innerHTML=blocks.join('');
+  const box=document.getElementById('wfsync');
+  // The card re-renders every 5 s: keep each list's scroll position across the swap.
+  const scroll={};
+  box.querySelectorAll('.wfscroll').forEach(e=>{ scroll[e.dataset.aud]=e.scrollTop; });
+  box.innerHTML=blocks.join('');
+  box.querySelectorAll('.wfscroll').forEach(e=>{ if(scroll[e.dataset.aud]) e.scrollTop=scroll[e.dataset.aud]; });
+  if(!box.dataset.wired){
+    box.dataset.wired='1';
+    box.addEventListener('toggle', ev=>{
+      const det=ev.target;
+      if(!det.classList||!det.classList.contains('wflib')) return;
+      WF_OPEN[det.dataset.aud]=det.open;
+      try{ localStorage.setItem(WF_OPEN_KEY, JSON.stringify(WF_OPEN)); }catch(e){}
+    }, true);  // 'toggle' doesn't bubble
+  }
 }
+const WF_OPEN_KEY='aiStatusWfOpen';
+let WF_OPEN={};
+try{ WF_OPEN=JSON.parse(localStorage.getItem(WF_OPEN_KEY)||'{}')||{}; }catch(e){}
 function renderScout(secId, msgId, bodyId, sc, board){
   const sec=document.getElementById(secId);
   if(!sec) return;
