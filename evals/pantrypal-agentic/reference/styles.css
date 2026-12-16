@@ -1,0 +1,36 @@
+:root {
+  --bg: #f7f5f0; --card: #fff; --ink: #1d1d1b; --muted: #55534e; --accent: #1f6f4a;
+  --warn-bg: #fff3cd; --warn-ink: #6b4e00; --bad-bg: #fde2e1; --bad-ink: #8a1c17; --line: #d9d5cc;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 16px/1.45 system-ui, sans-serif; background: var(--bg); color: var(--ink); }
+.top { padding: 1rem; background: var(--accent); color: #fff; }
+.top h1 { margin: 0; font-size: 1.6rem; }
+.tag { margin: .2rem 0 0; }
+main { max-width: 44rem; margin: 0 auto; padding: .75rem; display: grid; gap: .75rem; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: .6rem; padding: .9rem; }
+h2 { margin: 0 0 .6rem; font-size: 1.2rem; }
+.count { font-weight: normal; color: var(--muted); font-size: .95rem; }
+label { display: grid; gap: .2rem; font-weight: 600; margin-bottom: .5rem; }
+input, select, button { font: inherit; min-height: 44px; }
+input, select { width: 100%; padding: .4rem .5rem; border: 1px solid #8a867d; border-radius: .4rem; background: #fff; }
+.row { display: flex; gap: .5rem; flex-wrap: wrap; align-items: end; }
+.row > label { flex: 1 1 8rem; }
+.grow { flex: 1 1 auto; }
+button { padding: .4rem .9rem; border: 0; border-radius: .4rem; background: var(--accent); color: #fff; cursor: pointer; }
+button.secondary, .item button { background: #eceae4; color: var(--ink); border: 1px solid var(--line); }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid #1a4fd6; outline-offset: 2px; }
+.error { color: var(--bad-ink); background: var(--bad-bg); padding: .4rem .6rem; border-radius: .4rem; }
+.empty { color: var(--muted); }
+.list { list-style: none; margin: 0; padding: 0; display: grid; gap: .4rem; }
+.item { display: flex; flex-wrap: wrap; gap: .3rem .6rem; align-items: center; padding: .5rem .6rem; border: 1px solid var(--line); border-radius: .4rem; }
+.item .name { font-weight: 600; flex: 1 1 8rem; overflow-wrap: anywhere; }
+.item .meta { color: var(--muted); font-size: .9rem; }
+.item[data-status="expiring"] { background: var(--warn-bg); border-color: #e0c060; }
+.item[data-status="expiring"] .badge::after { content: "Expiring soon"; color: var(--warn-ink); }
+.item[data-status="expired"] { background: var(--bad-bg); border-color: #e3a19d; }
+.item[data-status="expired"] .badge::after { content: "Expired"; color: var(--bad-ink); }
+.badge { font-size: .85rem; font-weight: 700; }
+.shop { display: flex; gap: .5rem; align-items: center; padding: .3rem .4rem; }
+.shop input { width: 1.4rem; min-height: 1.4rem; }
+.shop.done span { text-decoration: line-through; color: var(--muted); }
