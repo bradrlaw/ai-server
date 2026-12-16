@@ -24,12 +24,20 @@ Config via env (see comfyui-mcp.service):
                            file or env. Re-read whenever the file changes, so a
                            password change needs no bridge restart. Ignored if
                            COMFY_MCP_AUTH_TOKEN is set.
+  COMFY_MCP_EXPORT_SOURCE  folder of saved ComfyUI workflows this bridge serves as
+                           tools (e.g. comfyui/user/default/workflows/mcp/family).
+                           When set, a watcher exports it into COMFY_MCP_WORKFLOW_DIR
+                           with scripts/comfyui_workflow_export.py and restarts the
+                           bridge (exit 75) when the tool list changes (ADR-0050).
+  COMFY_MCP_EXPORT_INTERVAL  seconds between folder checks (default 15)
+  COMFY_MCP_EXPORT_PYTHON  Playwright venv python (default /srv/ai/venvs/browser/bin/python)
 """
 import os
 import sys
 import time
 from urllib.parse import urlsplit
 
+SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 SRC = os.getenv("COMFY_MCP_SRC", "/srv/ai/src/comfyui-mcp-server")
 sys.path.insert(0, SRC)
 # publish-root detection uses cwd; run from the repo root like upstream expects.
@@ -164,11 +172,24 @@ if os.getenv("COMFY_MCP_UI_DEFAULTS", "1").strip().lower() not in ("0", "false",
         try:
             path = self._safe_workflow_path(stem)
             takes_image = bool(path) and "PARAM_INPUT_IMAGE" in path.read_text()
+            meta = self._load_workflow_metadata(path) if path else {}
         except OSError:
-            takes_image = False
+            takes_image, meta = False, {}
+        # The vendored description is generic ("Execute the '<stem>' ComfyUI
+        # workflow" + display rules). Put the workflow's own description (meta.json,
+        # e.g. from an exported workflow's "MCP description" note) in front of it so
+        # the model can tell tools apart.
+        own = meta.get("description") if isinstance(meta, dict) else None
+        if isinstance(own, str) and own.strip() and not own.startswith("Execute the '"):
+            desc = own.strip().rstrip(".") + ". " + desc
         if takes_image:
             desc += (" This workflow transforms an input image: describe the change in "
                      "'prompt' and pass the image as 'input_image'. " + _INPUT_IMAGE_HELP)
+            extra = [n for n in ("input_image_2", "input_image_3")
+                     if f"PARAM_{n.upper()}" in path.read_text()]
+            if extra:
+                desc += (" Optional extra reference images (same formats): "
+                         + ", ".join(f"'{n}'" for n in extra) + ".")
         return desc
 
     _wm.WorkflowManager._derive_description = _derive_description_with_image_help
@@ -205,9 +226,13 @@ if os.getenv("COMFY_MCP_UI_DEFAULTS", "1").strip().lower() not in ("0", "false",
                 raw = r.content
             # Content-addressed name: ComfyUI's /view?filename=... links would
             # otherwise all upload as "view", overwriting each other.
-            ext = next((e for sig, e in _IMAGE_SIGS if raw.startswith(sig)), ".png")
+            ext = next((e for sig, e in _IMAGE_SIGS if raw.startswith(sig)), None)
             if ext == ".webp" and raw[8:12] != b"WEBP":
-                ext = ".png"
+                ext = None
+            if ext is None:
+                # Only real images: the bridge can reach localhost-only services, and
+                # whatever it stores is readable back through ComfyUI's /view.
+                raise ValueError("not a PNG/JPEG/WebP/GIF image")
             fname = f"mcp_{_hashlib.sha256(raw).hexdigest()[:16]}{ext}"
             files = {"image": (fname, _io.BytesIO(raw), "application/octet-stream")}
             resp = requests.post(f"{_COMFY_URL}/upload/image", files=files,
@@ -249,12 +274,182 @@ if os.getenv("COMFY_MCP_UI_DEFAULTS", "1").strip().lower() not in ("0", "false",
                 if merged.get(name):
                     merged[name] = _upload_input_image(merged[name])
 
-        return _orig_render(self, definition, merged, defaults_manager)
+        workflow = _orig_render(self, definition, merged, defaults_manager)
+
+        # Extra reference images (input_image_2/3, optional) left empty: drop their
+        # loader nodes and the links into them, so the slot is simply unused
+        # (e.g. TextEncodeQwenImageEditPlus image2/image3) instead of failing
+        # ComfyUI validation on an empty filename.
+        if isinstance(workflow, dict):
+            drop = set()
+            for name, info in param_meta.items():
+                if (isinstance(info, dict) and info.get("kind") == "image"
+                        and name != "input_image" and not merged.get(name)):
+                    param = definition.parameters.get(name)
+                    drop.update(str(n) for n, _i in (param.bindings if param else []))
+            for nid in drop:
+                workflow.pop(nid, None)
+            if drop:
+                for node in workflow.values():
+                    ins = node.get("inputs") if isinstance(node, dict) else None
+                    if isinstance(ins, dict):
+                        for k in [k for k, v in ins.items()
+                                  if isinstance(v, list) and len(v) == 2 and str(v[0]) in drop]:
+                            del ins[k]
+        return workflow
 
     _wm.WorkflowManager.render_workflow = _render_with_ui_defaults
     print("[comfyui-mcp] UI-defaults workflow patches active "
           "(required=prompt/input_image only; omitted knobs use meta.json UI values)",
           flush=True)
+
+# --------------------------------------------------------------------------- #
+# Saved-workflow export watcher (ADR-0050).
+#
+# With COMFY_MCP_EXPORT_SOURCE set, this bridge's tools are exactly the saved
+# ComfyUI workflows in that folder (e.g. workflows/mcp/family). A background thread
+# re-runs scripts/comfyui_workflow_export.py (Playwright venv) whenever the folder
+# changes, writing the API graphs into COMFY_MCP_WORKFLOW_DIR. Graph/value edits
+# hot-reload (the vendored manager re-reads a workflow by mtime). Tools, their
+# parameters and descriptions are registered once at import, so when that set
+# changes the bridge exits with 75 once no render is in flight; the unit restarts
+# it (RestartForceExitStatus=75) and its ExecStartPost bounces mcpo. Open WebUI
+# re-reads tool-server specs on use (no Redis here), so new tools show up without
+# restarting it.
+# --------------------------------------------------------------------------- #
+_EXPORT_SOURCE = os.getenv("COMFY_MCP_EXPORT_SOURCE", "").strip()
+_EXPORT_EXIT_CODE = 75
+_inflight = {"n": 0}
+
+if _EXPORT_SOURCE:
+    import hashlib as _ex_hashlib
+    import json as _ex_json
+    import re as _ex_re
+    import subprocess as _ex_subprocess
+    import threading as _ex_threading
+    from pathlib import Path as _ExPath
+
+    _EX_WF_DIR = _ExPath(os.getenv("COMFY_MCP_WORKFLOW_DIR",
+                                   os.path.join(SRC, "workflows")))
+    _EX_WF_DIR.mkdir(parents=True, exist_ok=True)
+    _EX_INTERVAL = max(5, int(os.getenv("COMFY_MCP_EXPORT_INTERVAL", "15")))
+    _EX_PY = os.getenv("COMFY_MCP_EXPORT_PYTHON", "/srv/ai/venvs/browser/bin/python")
+    _EX_ERROR_RETRY = 600   # re-try workflows that failed to export (e.g. node installed later)
+    _EX_DOWN_RETRY = 60     # ComfyUI unreachable (quiet hours / restart)
+    _EX_FAIL_RETRY = 300    # exporter crashed or timed out
+    _PARAM_RE = _ex_re.compile(r'"(PARAM_[A-Z0-9_]+)"')
+
+    def _ex_tool_signature() -> str:
+        """What the vendored bridge registers at import: per workflow file its stem,
+        placeholder set and description. A change needs a restart."""
+        sig = []
+        for p in sorted(_EX_WF_DIR.glob("*.json")):
+            if p.name.endswith(".meta.json"):
+                continue
+            try:
+                params = sorted(set(_PARAM_RE.findall(p.read_text())))
+            except OSError:
+                continue
+            meta_p = p.with_suffix(".meta.json")
+            try:
+                desc = _ex_json.loads(meta_p.read_text()).get("description")
+            except (OSError, ValueError, AttributeError):
+                desc = None
+            sig.append([p.stem, params, desc])
+        return _ex_hashlib.sha256(_ex_json.dumps(sig).encode()).hexdigest()
+
+    def _ex_fingerprint() -> tuple:
+        out = []
+        for d in (_ExPath(_EXPORT_SOURCE), _EX_WF_DIR):
+            try:
+                for p in sorted(d.glob("*.json")):
+                    if p.name.startswith("."):
+                        continue
+                    st = p.stat()
+                    out.append((str(p), st.st_size, st.st_mtime_ns))
+            except OSError:
+                continue
+        return tuple(out)
+
+    def _ex_run_exporter() -> tuple[int, dict]:
+        env = dict(os.environ)
+        env.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/srv/ai/venvs/browser/pw")
+        cmd = [_EX_PY, os.path.join(SCRIPTS_DIR, "comfyui_workflow_export.py"),
+               "--source", _EXPORT_SOURCE, "--dest", str(_EX_WF_DIR),
+               "--comfyui", os.getenv("COMFYUI_URL", "http://127.0.0.1:8188")]
+        try:
+            proc = _ex_subprocess.run(cmd, env=env, capture_output=True, text=True,
+                                      timeout=600, cwd=SCRIPTS_DIR)
+        except (OSError, _ex_subprocess.TimeoutExpired) as exc:
+            return 1, {"fatal": f"{type(exc).__name__}: {exc}"}
+        try:
+            summary = _ex_json.loads(proc.stdout.strip().splitlines()[-1])
+        except (IndexError, ValueError):
+            summary = {"fatal": (proc.stderr or proc.stdout or "no output").strip()[-400:]}
+        return proc.returncode, summary
+
+    # Count whole MCP tool calls (input-image download/upload included, not just
+    # the ComfyUI round-trip) so a restart never cuts one off.
+    from mcp.server.fastmcp import FastMCP as _ExFastMCP
+
+    _orig_call_tool = _ExFastMCP.call_tool
+    _inflight_lock = _ex_threading.Lock()
+
+    async def _call_tool_tracked(self, *args, **kwargs):
+        with _inflight_lock:
+            _inflight["n"] += 1
+        try:
+            return await _orig_call_tool(self, *args, **kwargs)
+        finally:
+            with _inflight_lock:
+                _inflight["n"] -= 1
+
+    _ExFastMCP.call_tool = _call_tool_tracked
+    # Signature of what THIS process is about to register (taken before import).
+    _EX_START_SIG = _ex_tool_signature()
+
+    def _ex_loop():
+        last_fp, prev_tick_fp = None, None
+        hold_until, force_at = 0.0, 0.0  # first pass runs immediately
+        while True:
+            now = time.time()
+            fp = _ex_fingerprint()
+            # Wait for the folder to be quiet for one interval (a save in progress /
+            # several quick saves), unless a retry is due.
+            changed = fp != last_fp and fp == prev_tick_fp
+            prev_tick_fp = fp
+            if now >= hold_until and (changed or now >= force_at):
+                rc, summary = _ex_run_exporter()
+                for key in ("exported", "removed"):
+                    if summary.get(key):
+                        print(f"[comfyui-mcp] export {key}: {', '.join(summary[key])}", flush=True)
+                for fname, err in (summary.get("errors") or {}).items():
+                    print(f"[comfyui-mcp] export error {fname}: {err}", file=sys.stderr, flush=True)
+                if rc == 0:
+                    last_fp = prev_tick_fp = _ex_fingerprint()
+                    hold_until = 0.0
+                    force_at = now + _EX_ERROR_RETRY if summary.get("errors") else float("inf")
+                else:
+                    if rc != 2 or summary.get("fatal"):
+                        print(f"[comfyui-mcp] export failed (rc={rc}): "
+                              f"{summary.get('fatal') or summary.get('comfyui_unreachable')}",
+                              file=sys.stderr, flush=True)
+                    delay = _EX_DOWN_RETRY if rc == 2 else _EX_FAIL_RETRY
+                    hold_until = force_at = now + delay
+                if _ex_tool_signature() != _EX_START_SIG:
+                    while True:
+                        _inflight_lock.acquire()
+                        if _inflight["n"] == 0:
+                            break  # exit holding the lock: no new call can start
+                        _inflight_lock.release()
+                        time.sleep(2)
+                    print("[comfyui-mcp] tool list changed — exiting so systemd restarts the "
+                          f"bridge with the new tools (exit {_EXPORT_EXIT_CODE})", flush=True)
+                    os._exit(_EXPORT_EXIT_CODE)
+            time.sleep(_EX_INTERVAL)
+
+    print(f"[comfyui-mcp] serving saved workflows from {_EXPORT_SOURCE} "
+          f"(exported to {_EX_WF_DIR}, checked every {_EX_INTERVAL}s)", flush=True)
 
 # Upstream server.py runs a ComfyUI availability check at *import* time and calls
 # sys.exit(1) if ComfyUI is unreachable. That makes the bridge (and its :9000
@@ -362,5 +557,34 @@ server.mcp.settings.transport_security = TransportSecuritySettings(
     allowed_hosts=_allowed,
     allowed_origins=["*"],
 )
+
+# Generic workflow-JSON tools: list_workflow_json / get_workflow_json /
+# run_workflow_json over the exporter's reference graphs (<workflow dir>/graphs).
+# COMFY_MCP_CUSTOM_GRAPHS=full (owner bridge) also accepts arbitrary API graphs;
+# the default "edits" only changes existing inputs of a saved workflow.
+if os.getenv("COMFY_MCP_JSON_TOOLS", "1").strip().lower() not in ("0", "false", "no", "off"):
+    sys.path.insert(0, SCRIPTS_DIR)
+    import comfyui_mcp_json_tools as _jt  # noqa: E402
+    import tools.helpers as _jt_helpers  # noqa: E402
+
+    _jt_full = os.getenv("COMFY_MCP_CUSTOM_GRAPHS", "edits").strip().lower() in (
+        "full", "1", "true", "yes", "on")
+    _jt.register(server.mcp, _jt.JsonTools(
+        comfy_url=os.getenv("COMFYUI_URL", "http://127.0.0.1:8188"),
+        workflow_dir=os.getenv("COMFY_MCP_WORKFLOW_DIR", os.path.join(SRC, "workflows")),
+        full_graphs=_jt_full,
+        comfyui_client=server.comfyui_client,
+        asset_registry=server.asset_registry,
+        # Looked up per call so the inline-preview patch above stays in effect.
+        build_response=lambda *a, **k: _jt_helpers.register_and_build_response(*a, **k),
+        guess_outputs=server.workflow_manager._guess_output_preferences,
+        public_base=lambda: server.asset_registry.comfyui_base_url,
+        max_upload_mb=int(os.getenv("COMFY_MCP_MAX_UPLOAD_MB", "512")),
+    ))
+    print(f"[comfyui-mcp] workflow JSON tools active (custom graphs: "
+          f"{'full' if _jt_full else 'edits only'})", flush=True)
+
+if _EXPORT_SOURCE:
+    _ex_threading.Thread(target=_ex_loop, name="workflow-export", daemon=True).start()
 
 server.mcp.run(transport="streamable-http")

@@ -380,7 +380,7 @@ docker compose logs -f litellm                       # follow logs
 | Add a serving mode | new `config/modes/<name>.yaml` overlay (`overrides` per-model `parallel`/`concurrencyLimit`/`ctx_size`, `preload`, `warm`) | `scripts/llama-swap-mode.py set <name>` |
 | GPU power caps | `power_limits` in `scripts/gpu-fan-control.config.json` (or the status dashboard's per-GPU power dropdown) | none — the daemon re-reads it every `power_recheck_sec` (30 s) and applies it live; a raw `nvidia-smi -pl` is reverted on the next pass |
 | GPU fan curves / `min_duty` / zones / `tach` / `stall_rpm` | `scripts/gpu-fan-control.config.json` | `sudo systemctl restart gpu-fan-control` (loaded only at startup; `sudo scripts/install-fan-service.sh` validates first, then restarts) |
-| New ComfyUI image/video MCP tool | drop a workflow JSON in `config/comfyui-mcp/workflows/` | `sudo systemctl restart comfyui-mcp` (workflows stay **local**: new files are gitignored and no workflow changes are committed — owner policy, ADR-0012 2026-10-15 addendum) |
+| New ComfyUI image/video MCP tool | In ComfyUI, **Save As** `mcp/family/<name>` (open bridge, family + owner) or `mcp/owner/<name>` (secure bridge, owner only); either UI works, they share the user dir — ADR-0050 | none — the bridge exports it within ~15 s and restarts itself when the tool set changes; check the status page's **ComfyUI MCP tools** panel |
 | Snapshot ComfyUI before a node-pack install | — | `scripts/comfyui-snapshot.sh` (captures venv pip freeze + custom_nodes git HEADs + a ComfyUI-Manager snapshot into `comfyui/backups/` (hidden on the SMB share, like every `backups` folder)); `scripts/comfyui-snapshot.sh --list` to list; restore via the Manager UI or `cm-cli.py restore-snapshot <STAMP>` |
 | Model dropdown display names | Open WebUI → Admin → Settings → Models | stored in the OWUI DB, not the repo |
 | Enable the OWUI status banner | `install -m 600 scripts/server-status.env.example scripts/server-status.env` (keeps the key private), set `OWUI_API_KEY` | `sudo systemctl restart server-status` |
@@ -1873,16 +1873,68 @@ different graph topologies (Z-Image Turbo vs Flux vs a LoRA style). For **multip
   forces the bind host to `0.0.0.0` (upstream hard-codes 127.0.0.1) and (b) allows the mcpo
   `Host: host.docker.internal:9000` header (FastMCP's DNS-rebinding guard else returns **421
   Misdirected Request**) — no upstream patch needed for these two. Auth-less like ComfyUI → LAN/Tailscale only.
-- **Style library (local):** `config/comfyui-mcp/workflows/` (set via
-  `COMFY_MCP_WORKFLOW_DIR`). Git holds only a frozen 8-file early snapshot; newer styles (e.g.
-  `krea2_turbo`/`krea2_turbo_bf16`, which aichat's default role uses) and later edits are
-  local-only, so a re-clone does **not** restore the live library (owner policy, ADR-0012
-  2026-10-15 addendum). Each **API-format**
-  `*.json` using `PARAM_<TYPE>_<NAME>` placeholders (e.g. `PARAM_PROMPT`, `PARAM_INT_SEED`,
-  `PARAM_INT_WIDTH`) auto-registers its **own MCP tool** named after the file; an optional
-  `*.meta.json` sidecar gives it a friendly name/description + parameter defaults. First style:
-  **`z_image_turbo`** (4-step Lumina2/AuraFlow, 1024², cfg baked at 1). Add a style = drop in a
-  new `<name>.json` (+ optional `.meta.json`); the tool `<name>` appears after a service restart.
+- **Tool libraries = saved ComfyUI workflows, per audience (ADR-0050).** Each bridge serves the
+  workflows saved in one folder of ComfyUI's Workflows tab (`comfyui/user/default/workflows/`):
+
+  | Save as (Workflows tab) | Bridge | Open WebUI connection | Who sees it |
+  |---|---|---|---|
+  | `mcp/family/<name>` | `comfyui-mcp` `:9000` → open `:8188` | `comfyui` | group **Family** + admins |
+  | `mcp/owner/<name>` | `comfyui-mcp-secure` `:9001` → secure `:8189` | `comfyui-secure` | admins only |
+
+  - Open and secure share one `--user-directory`, so either UI can save into either folder. Each
+    bridge converts and renders on its own instance. Any saved workflow works: sub-graphs, bypassed
+    nodes, LoRA stacks. There's no render and no API export step. Because the open UI is auth-less, it
+    can also *browse* `mcp/owner`, as it always could for every saved workflow.
+  - The bridge's watcher (`COMFY_MCP_EXPORT_SOURCE`, every 15 s) runs
+    `scripts/comfyui_workflow_export.py`. That loads each saved workflow into the ComfyUI frontend in
+    headless Chromium and converts it exactly like the Queue button (`graphToPrompt`). It then turns
+    the knobs it recognizes into `PARAM_*` placeholders, with the saved values as defaults, and writes
+    the result to `/srv/ai/var/comfyui-mcp/{family,owner}/` (`COMFY_MCP_WORKFLOW_DIR`, generated, not
+    tracked).
+  - **Tool name** = file name, lowercased, with non-alphanumerics → `_` (`Qwen Edit 2509` →
+    `qwen_edit_2509`). **Description:** add a Note (or Markdown Note) node titled `MCP description`
+    and put the text in it.
+  - **Knobs** are found by input name (`prompt`, `negative_prompt`, `seed`, `steps`, `cfg`,
+    `width`/`height`, `length`, `input_image`, …) when all candidate nodes agree. Otherwise tag the
+    node title: `User Prompt @prompt`, `Load Image @input_image`, `@steps`, `@seed`. Inside a
+    sub-graph, tag the inner node. A tool needs at least `prompt` or `input_image`.
+  - **Several Load Image nodes** (e.g. Qwen-Image-Edit's 3 reference images) are never auto-bound.
+    Tag them `@input_image`, `@input_image_2` and `@input_image_3`. The first is required; 2 and 3
+    are optional. If the caller omits one, the image saved in the workflow is used. If that is empty
+    too, the loader node and its links are dropped, so the slot goes unused (fine for optional inputs
+    like `TextEncodeQwenImageEditPlus` `image2`/`image3`).
+  - **Any number of inputs (10 reference images, videos, audio): the workflow-JSON tools (ADR-0051).**
+    Every exported workflow is also written as its full API graph to `<library>/graphs/<id>.json`. A
+    workflow with no `prompt`/`input_image` knob gets no dedicated tool but is still exported as
+    **JSON only** (status page pill). Chat then calls:
+    1. `list_workflow_json()` returns ids, descriptions and file-input counts; `runnable: false` if a
+       model or node pack is missing.
+    2. `get_workflow_json(id)` returns the `graph` (`{node_id: {class_type, inputs, _meta.title}}`), a
+       `file_inputs` list (every image/video/audio loader) and any `problems`.
+    3. `run_workflow_json(workflow_id=id, edits={"514": {"image": "<url>"}, "459:500": {"prompt":
+       "…"}})` sets only those values. File inputs take http(s) URLs or `data:` URIs, which are
+       uploaded. Loaders left `""` are removed with anything that needs them, and unedited seeds are
+       randomized. The response lists `applied` changes and every saved file in `outputs`.
+    - **Family bridge = `edits` mode:** only existing, unwired values of a family workflow can change.
+      No new nodes, inputs or links, no model-file changes, and fetched files must really be
+      image/video/audio. **Owner bridge = `full` mode:** edits may add, link or delete (`null`) inputs
+      and swap models, or pass a whole API `graph=`. It also has `list_model_files(folder)` to browse
+      the model tree one level per call (`""` → folder types, `"loras"` → sub-folders + files, whose
+      `path` is the exact loader value). Set per unit with `COMFY_MCP_CUSTOM_GRAPHS`
+      (`COMFY_MCP_JSON_TOOLS=0` turns the tools off).
+    - Missing models or node types are refused before queueing, with the installed choices. ComfyUI
+      itself would run only the outputs that validate and report success with no image.
+  - **Updates:** editing values and saving hot-reloads. Adding, removing or renaming a workflow, or
+    changing its knobs or description, restarts that bridge by itself once its renders finish (exit
+    75 → systemd restart + mcpo bounce, a few seconds). No sudo, no Open WebUI restart.
+  - **Errors** (missing node pack on that instance, no output node) keep the last good version live. They show on the status page's **ComfyUI MCP tools** panel and in
+    `journalctl -u comfyui-mcp` / `-u comfyui-mcp-secure`. Failed workflows are retried every 10 min,
+    or on the next save.
+  - **Grant family access:** in Open WebUI → Admin → Users → Groups, add the person to **Family**.
+    The `comfyui` connection is granted to that group. Other tool servers stay admin-only unless
+    granted too (Admin → Settings → External Tools → connection → access).
+  - The legacy library `config/comfyui-mcp/workflows/` is no longer served. Git holds a frozen
+    8-file snapshot and the rest is local only (owner policy, ADR-0012 2026-10-15 addendum).
 - **Exposed via mcpo** (ADR-0011): `docker/mcpo/config.json` → `comfyui` entry, type
   `streamable-http`, url `http://host.docker.internal:9000/mcp`. **mcpo does not retry a backend
   that was down at its startup**, so the install script bounces mcpo after the service is up.
@@ -1902,21 +1954,16 @@ different graph topologies (Z-Image Turbo vs Flux vs a LoRA style). For **multip
     **If the LAN IP changes, update both.**
 
   Check everything with `scripts/verify-mcp-lockdown.sh` (read-only; the installer runs it).
-- **Tools:** per-style (`z_image_turbo`, …), plus `generate_image`, `run_workflow`,
+- **Tools:** per-style (`z_image_turbo`, …), `list_workflow_json` / `get_workflow_json` /
+  `run_workflow_json` (above), plus `generate_image`, `run_workflow`,
   `list_workflows`, `list_models`, async jobs (`get_job`, `get_queue_status`, `cancel_job`),
   `regenerate`, `view_image` (inline base64), `list_assets`, `get_asset_metadata`,
   `get/set_defaults`, publish tools. Long renders return `{"status":"running","prompt_id":…}` —
   poll `get_job(prompt_id=…)`. Ideal for agents/long-running processes.
-- **Importing a workflow from ComfyUI:** tune it in the ComfyUI UI, render once, then run
-  `scripts/comfyui_workflow_import.py <name> --from-media <render.png>`. It reads the API graph
-  embedded in the render, turns the knobs it recognizes (`prompt`, `negative_prompt`, `seed`,
-  `steps`, `cfg`, `width`/`height`, `input_image`, …) into `PARAM_*` placeholders, and stores the
-  UI values as defaults in `<name>.meta.json`.
-  - The status page's **ComfyUI workflow sync** panel re-imports a workflow from its newest render
-    (Preview / Sync). Renders are matched by the save node's `filename_prefix`, which the import
-    records as `source_prefix` in the meta. Older imports fall back to the name with `_` → `-`.
-  - A new workflow, or a change to the exposed knobs, needs
-    `sudo systemctl restart comfyui-mcp comfyui-mcp-secure`. Value-only changes hot-reload.
+- **Manual import (legacy / ad hoc):** `scripts/comfyui_workflow_import.py <name> --from-media
+  <render.png>` still templatizes the API graph embedded in a render into any directory
+  (`--dest-dir`). The exporter above uses the same engine. The status page's old render-based **Sync**
+  panel is gone (ADR-0050).
 - **Image-input (edit) tools, e.g. `qwen_image_edit_2509`:** `prompt` and `input_image` are
   required. `input_image` is an http(s) URL or a `data:` URI. The bridge downloads it and uploads it
   to that instance's input folder as `mcp_<sha256>.<ext>`. In Open WebUI the practical source is an

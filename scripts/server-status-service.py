@@ -274,20 +274,21 @@ STATUS_ACTIONS_ENABLED = os.environ.get("STATUS_ACTIONS_ENABLED", "true").lower(
     "true",
     "yes",
 )
-# Let the dashboard re-import a ComfyUI workflow into the MCP bridge's library from
-# the latest render (scripts/comfyui_workflow_import.py). This templatizes the
-# workflow's knobs to PARAM_ placeholders and captures the UI values as meta.json
-# defaults so chat picks up whatever you set in the ComfyUI UI. Runs as this
-# service's own user (no sudo); a bridge RESTART is only needed when the exposed
-# param SET changes (reported back in the response).
-WORKFLOW_SYNC_ENABLED = os.environ.get("WORKFLOW_SYNC_ENABLED", "true").lower() in (
+# Read-only "ComfyUI MCP tools" panel (ADR-0050): each bridge serves the workflows
+# saved in ComfyUI under workflows/mcp/<audience>/ and exports them itself
+# (comfyui-mcp-launch.py + comfyui_workflow_export.py) into a library dir. This lists
+# those libraries and each one's export state (.export-state), including errors.
+WORKFLOW_TOOLS_ENABLED = os.environ.get("WORKFLOW_TOOLS_ENABLED", "true").lower() in (
     "1",
     "true",
     "yes",
 )
-COMFY_MCP_WORKFLOW_DIR = os.environ.get(
-    "COMFY_MCP_WORKFLOW_DIR", "/srv/ai/config/comfyui-mcp/workflows"
+# audience=library dir[:bridge label], comma-separated.
+WORKFLOW_TOOL_DIRS = os.environ.get(
+    "WORKFLOW_TOOL_DIRS",
+    "family=/srv/ai/var/comfyui-mcp/family,owner=/srv/ai/var/comfyui-mcp/owner",
 )
+WORKFLOW_TOOL_BRIDGES = {"family": "comfyui (open, :9000)", "owner": "comfyui-secure (:9001)"}
 # Surface the latest finding from the Hermes "v100-perf-scout" cron job/skill
 # (read-only — opens the kanban board's SQLite file directly, no docker exec).
 # Skill source: config/hermes/skills/research/v100-performance-scout/SKILL.md
@@ -762,43 +763,67 @@ def collect_models() -> dict:
 
 
 def collect_workflows() -> list:
-    """List the MCP bridge's workflow library (COMFY_MCP_WORKFLOW_DIR).
+    """One entry per audience library (WORKFLOW_TOOL_DIRS), read-only.
 
-    Each entry summarizes what chat can control for that workflow, read from the
-    sidecar <name>.meta.json written by scripts/comfyui_workflow_import.py:
-    {id, name, exposed (param names), required, defaults, updated_at, has_meta,
-     source_prefix}. source_prefix is the SaveImage/SaveVideo filename prefix the
-     one-click sync scans for the newest render: the prefix recorded by the last
-     import, else the name with '_' -> '-'.
+    {audience, bridge, dir, source, last_run, tools: [{id, source_file, exposed,
+     required, skipped, exported_at, status, error, note, live, json}]}. status is ok
+    (own tool + JSON), graph_only (run_workflow_json only) or error. Tools come from the
+    exporter's state file (.export-state, keyed by saved workflow file) so a workflow
+    that failed to export still shows up with its error; a library with no state yet
+    lists whatever *.meta.json it holds.
     """
     out: list = []
-    wf_dir = Path(COMFY_MCP_WORKFLOW_DIR)
-    if not wf_dir.is_dir():
-        return out
-    for wf_path in sorted(wf_dir.glob("*.json")):
-        if wf_path.name.endswith(".meta.json"):
+    for pair in WORKFLOW_TOOL_DIRS.split(","):
+        if "=" not in pair:
             continue
-        wid = wf_path.stem
-        meta_path = wf_path.with_suffix(".meta.json")
-        meta = {}
-        if meta_path.exists():
-            try:
-                meta = json.loads(meta_path.read_text())
-            except (json.JSONDecodeError, OSError):
-                meta = {}
-        params = meta.get("params", {}) if isinstance(meta, dict) else {}
-        prefix = meta.get("source_prefix") if isinstance(meta, dict) else None
-        if not isinstance(prefix, str) or not prefix.strip():
-            prefix = wid.replace("_", "-")
+        audience, wf_dir = (x.strip() for x in pair.split("=", 1))
+        d = Path(wf_dir)
+        try:
+            state = json.loads((d / ".export-state").read_text())
+        except (OSError, json.JSONDecodeError):
+            state = {}
+        files = state.get("files") if isinstance(state, dict) else None
+        tools = []
+        if isinstance(files, dict):
+            for fname, rec in sorted(files.items()):
+                if not isinstance(rec, dict):
+                    continue
+                tid = rec.get("tool") or ""
+                tools.append({
+                    "id": tid,
+                    "source_file": fname,
+                    "exposed": rec.get("exposed") or [],
+                    "required": rec.get("required") or [],
+                    "skipped": rec.get("skipped") or {},
+                    "exported_at": rec.get("exported_at"),
+                    "status": rec.get("status") or "?",
+                    "error": rec.get("error"),
+                    "note": rec.get("note"),
+                    "live": bool(tid) and (d / f"{tid}.json").exists(),
+                    "json": bool(tid) and (d / "graphs" / f"{tid}.json").exists(),
+                })
+        elif d.is_dir():
+            for meta_path in sorted(d.glob("*.meta.json")):
+                try:
+                    meta = json.loads(meta_path.read_text())
+                except (OSError, json.JSONDecodeError):
+                    meta = {}
+                tid = meta_path.name[: -len(".meta.json")]
+                tools.append({
+                    "id": tid, "source_file": meta.get("exported_from") or "",
+                    "exposed": sorted((meta.get("params") or {}).keys()),
+                    "required": meta.get("required") or [], "skipped": {},
+                    "exported_at": meta.get("updated_at"), "status": "ok", "error": None,
+                    "note": None, "live": (d / f"{tid}.json").exists(),
+                    "json": (d / "graphs" / f"{tid}.json").exists(),
+                })
         out.append({
-            "id": wid,
-            "name": meta.get("name", wid.replace("_", " ").title()),
-            "exposed": sorted(params.keys()),
-            "required": meta.get("required", []),
-            "defaults": meta.get("defaults", {}),
-            "updated_at": meta.get("updated_at"),
-            "has_meta": bool(meta),
-            "source_prefix": prefix.strip(),
+            "audience": audience,
+            "bridge": WORKFLOW_TOOL_BRIDGES.get(audience, ""),
+            "dir": wf_dir,
+            "source": state.get("source") if isinstance(state, dict) else None,
+            "last_run": state.get("last_run") if isinstance(state, dict) else None,
+            "tools": tools,
         })
     return out
 
@@ -872,45 +897,6 @@ def collect_model_scout() -> dict | None:
     if not V100_SCOUT_ENABLED:
         return None
     return _collect_scout(Path(MODEL_SCOUT_BOARD_DB), lambda body: body.strip())
-
-
-def _sync_workflow(name: str, source: str = "", dry_run: bool = False) -> tuple[bool, dict]:
-    """Import/refresh one bridge workflow from a render (see comfyui_workflow_import).
-
-    `source` may be empty (newest render matching the workflow's prefix), a media
-    path (PNG/MP4/WEBM embedding the API graph), or a SaveImage/SaveVideo prefix.
-    Returns (ok, report). Runs in-process as this service's user; never sudo.
-    """
-    try:
-        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-        import comfyui_workflow_import as cwi  # noqa: WPS433 (lazy, stdlib-only)
-    except Exception as exc:  # noqa: BLE001
-        return False, {"error": f"import engine unavailable: {exc}"}
-
-    safe = re.sub(r"[^A-Za-z0-9_-]", "_", (name or "").strip())
-    if not safe:
-        return False, {"error": "missing workflow name"}
-    src = (source or "").strip()
-    kwargs = {}
-    media_exts = (".png", ".mp4", ".webm", ".webp", ".gif")
-    if not src:
-        kwargs["from_output"] = None  # engine uses the recorded source_prefix
-    elif "/" in src or src.lower().endswith(media_exts):
-        kwargs["from_media"] = src
-    else:
-        kwargs["from_output"] = src
-    try:
-        graph, resolved = cwi.load_source_graph(
-            safe, workflow_dir=Path(COMFY_MCP_WORKFLOW_DIR), **kwargs)
-        report = cwi.import_workflow(
-            safe, graph, resolved,
-            dest_dir=Path(COMFY_MCP_WORKFLOW_DIR), dry_run=dry_run,
-        )
-        return True, report
-    except SystemExit as exc:  # engine raises SystemExit for user-facing errors
-        return False, {"error": str(exc)}
-    except Exception as exc:  # noqa: BLE001
-        return False, {"error": f"{type(exc).__name__}: {exc}"}
 
 
 def collect_comfyui() -> list:
@@ -1407,7 +1393,7 @@ def build_status() -> dict:
         "fans": {k: fans[k] for k in ("state", "msg", "age")},
         "host": host,
         "power_mode": _power_state["mode"],
-        "workflows": collect_workflows() if WORKFLOW_SYNC_ENABLED else [],
+        "workflows": collect_workflows() if WORKFLOW_TOOLS_ENABLED else [],
         "v100_scout": collect_v100_scout(),
         "model_scout": collect_model_scout(),
         "quiet": {
@@ -1433,7 +1419,6 @@ def build_status() -> dict:
             "mode": STATUS_ACTIONS_ENABLED,
             "gpu_power": GPU_POWER_ACTIONS_ENABLED,
             "gpu_power_range": [GPU_POWER_MIN_W, GPU_POWER_MAX_W, GPU_POWER_STEP_W],
-            "workflow_sync": STATUS_ACTIONS_ENABLED and WORKFLOW_SYNC_ENABLED,
         },
     }
 
@@ -2137,6 +2122,14 @@ _HTML = """<!doctype html>
   .spark path { vector-effect: non-scaling-stroke; }
   .cur { display:inline-block; min-width:52px; text-align:right; font-variant-numeric:tabular-nums; margin-left:6px; color:#cdd6e4; }
   .hsub { color:#8b95a7; font-size:11px; }
+  details.wflib { margin:6px 0; border:1px solid #232a36; border-radius:8px; }
+  details.wflib > summary { cursor:pointer; padding:6px 8px; list-style:none; user-select:none; }
+  details.wflib > summary::-webkit-details-marker { display:none; }
+  details.wflib > summary::before { content:'▸'; display:inline-block; width:14px; color:#8b95a7; }
+  details.wflib[open] > summary::before { content:'▾'; }
+  details.wflib > .wfbody { padding:0 8px 8px; }
+  .wfscroll { max-height:360px; overflow-y:auto; }
+  .wfscroll th { position:sticky; top:0; background:#151922; z-index:1; }
   button.act { background:#1c2635; color:#cdd6e4; border:1px solid #2c3a4f; border-radius:6px;
     padding:3px 10px; font-size:12px; cursor:pointer; margin-left:6px; font-family:inherit; }
   button.act:hover { background:#243247; }
@@ -2188,8 +2181,8 @@ _HTML = """<!doctype html>
   <section id="hostsec"><h2><span class="drag-handle" title="Drag to reorder">⠿</span><span class="hgrow">Host (CPU / RAM / Disk)</span><button class="wbtn" onclick="cycleWidth('hostsec')" title="Resize">⤢</button></h2><div id="host">…</div></section>
   <section id="servicessec"><h2><span class="drag-handle" title="Drag to reorder">⠿</span><span class="hgrow">Services <span class="hsub" id="svcactions"></span></span><button class="wbtn" onclick="cycleWidth('servicessec')" title="Resize">⤢</button></h2><div id="services">…</div></section>
   <section id="runnerssec" style="display:none"><h2><span class="drag-handle" title="Drag to reorder">⠿</span><span class="hgrow">GitHub Actions runners <span class="hsub" id="runnersmsg"></span></span><button class="wbtn" onclick="cycleWidth('runnerssec')" title="Resize">⤢</button></h2><div id="runners">…</div></section>
-  <section id="wfsyncsec" style="display:none"><h2><span class="drag-handle" title="Drag to reorder">⠿</span><span class="hgrow">ComfyUI workflow sync <span class="hsub" id="wfsyncmsg"></span></span><button class="wbtn" onclick="cycleWidth('wfsyncsec')" title="Resize">⤢</button></h2>
-    <div class="sub" style="margin-bottom:8px">Re-import a workflow's defaults from its latest ComfyUI render. Tune the workflow in the ComfyUI UI, generate one image/video, then <b>Sync</b> — chat then uses your UI values (steps, LoRA, size…) and can override any exposed knob. <b>Preview</b> shows what would change without writing.</div>
+  <section id="wfsyncsec" style="display:none"><h2><span class="drag-handle" title="Drag to reorder">⠿</span><span class="hgrow">ComfyUI MCP tools <span class="hsub" id="wfsyncmsg"></span></span><button class="wbtn" onclick="cycleWidth('wfsyncsec')" title="Resize">⤢</button></h2>
+    <div class="sub" style="margin-bottom:8px">Every workflow saved in ComfyUI under <b>mcp/family/</b> or <b>mcp/owner/</b> is a chat tool on that audience's bridge. Saving updates it within ~30 s; a new or removed tool (or a changed knob set) restarts the bridge by itself. Chat can override the knobs listed; everything else uses the saved values. Tag a node title with <code>@prompt</code> / <code>@input_image</code> / <code>@steps</code> … when a knob isn't found.</div>
     <div id="wfsync">…</div>
   </section>
   <section id="v100scoutsec" style="display:none"><h2><span class="drag-handle" title="Drag to reorder">⠿</span><span class="hgrow">Latest V100 findings <span class="hsub" id="v100scoutmsg"></span></span><button class="wbtn" onclick="cycleWidth('v100scoutsec')" title="Resize">⤢</button></h2>
@@ -2661,23 +2654,62 @@ function renderRunners(d){
 }
 function renderWorkflows(d){
   const sec=document.getElementById('wfsyncsec');
-  const wfs=d.workflows||[];
-  const canAct=d.actions && d.actions.workflow_sync;
-  if(!canAct || !wfs.length){ sec.style.display='none'; return; }
+  const libs=d.workflows||[];
+  if(!libs.length){ sec.style.display='none'; return; }
   sec.style.display='';
-  const rows=wfs.map(w=>{
-    const exposed=(w.exposed||[]).join(', ')||'<span class="sub">none — run Sync</span>';
-    const upd=w.updated_at?('<span class="hsub">'+esc(String(w.updated_at).slice(0,19).replace('T',' '))+'</span>'):'<span class="hsub">never</span>';
-    const src='wfsrc_'+esc(w.id).replace(/[^A-Za-z0-9_-]/g,'_');
-    const ctrl=`<input id="${src}" class="wfsrc" placeholder="${esc(w.source_prefix)} (latest render)" style="width:180px">`
-      +` <button class="act" onclick="syncWorkflow('${esc(w.id)}',true)">🔍 Preview</button>`
-      +` <button class="act" onclick="syncWorkflow('${esc(w.id)}',false)">⬇ Sync</button>`;
-    return `<tr><td><b>${esc(w.id)}</b><br>${upd}</td><td class="sub">${exposed}</td><td>${ctrl}</td></tr>`;
+  const ts=t=>t?esc(String(t).slice(0,19).replace('T',' ')):'—';
+  let nErr=0;
+  const blocks=libs.map(l=>{
+    const tools=l.tools||[];
+    const rows=tools.map(t=>{
+      let st;
+      if(t.status==='ok') st='<span class="pill ok">live</span>';
+      else if(t.status==='graph_only') st='<span class="pill idle">JSON only</span>';
+      else { nErr++; st='<span class="pill bad">error</span>'+((t.live||t.json)?' <span class="hsub">previous export still live</span>':''); }
+      const sk=Object.keys(t.skipped||{});
+      const exposed=(t.exposed||[]).map(k=>(t.required||[]).includes(k)?'<b>'+esc(k)+'</b>':esc(k)).join(', ')||'<span class="sub">—</span>';
+      let detail='';
+      if(t.error) detail+='<div class="sub" style="color:#e06c6c">'+esc(t.error)+'</div>';
+      if(t.note) detail+='<div class="hsub">'+esc(t.note)+'</div>';
+      if(sk.length) detail+='<div class="hsub">not exposed: '+sk.map(k=>esc(k)+' ('+esc(t.skipped[k])+')').join('; ')+'</div>';
+      return `<tr><td><b>${esc(t.id||'?')}</b><br><span class="hsub">${esc(t.source_file||'')}</span></td><td>${st}<br><span class="hsub">${ts(t.exported_at)}</span></td><td class="sub">${exposed}${detail}</td></tr>`;
+    });
+    const lr=l.last_run||{};
+    const libErr=tools.filter(t=>t.status!=='ok'&&t.status!=='graph_only').length;
+    const count=tools.length+' tool'+(tools.length===1?'':'s')
+      +(libErr?' · <span style="color:#e07f7f">'+libErr+' error'+(libErr>1?'s':'')+'</span>':'');
+    const head='<b>'+esc(l.audience)+'</b> <span class="sub">'+count+'</span> <span class="hsub">→ '+esc(l.bridge||l.dir)
+      +(lr.at?(' · last check '+ts(lr.at)+(lr.result&&lr.result!=='ok'?' ('+esc(lr.result)+')':'')):' · not exported yet')+'</span>';
+    const body=rows.length
+      ? '<div class="wfscroll" data-aud="'+esc(l.audience)+'"><table><tr><th>Tool</th><th>State</th><th>Chat can set (<b>bold</b> = required)</th></tr>'+rows.join('')+'</table></div>'
+      : '<div class="sub">No tools — save a workflow into <b>mcp/'+esc(l.audience)+'/</b> in ComfyUI.</div>';
+    const foot=rows.length?'<div class="hsub" style="margin-top:4px">Every workflow here can also be fetched and run as JSON (list_workflow_json / get_workflow_json / run_workflow_json).</div>':'';
+    // Collapsed by default; a library with export errors opens itself until you close it.
+    const saved=WF_OPEN[l.audience];
+    const open=saved===undefined?libErr>0:saved;
+    return '<details class="wflib" data-aud="'+esc(l.audience)+'"'+(open?' open':'')+'><summary>'+head
+      +'</summary><div class="wfbody">'+body+foot+'</div></details>';
   });
-  document.getElementById('wfsync').innerHTML =
-    '<table><tr><th>Workflow</th><th>Exposed knobs</th><th>Source / Action</th></tr>'+rows.join('')+'</table>'
-    +'<div id="wfsyncout" class="sub" style="margin-top:8px;white-space:pre-wrap;font-family:monospace"></div>';
+  document.getElementById('wfsyncmsg').textContent=nErr?(nErr+' export error'+(nErr>1?'s':'')):'';
+  const box=document.getElementById('wfsync');
+  // The card re-renders every 5 s: keep each list's scroll position across the swap.
+  const scroll={};
+  box.querySelectorAll('.wfscroll').forEach(e=>{ scroll[e.dataset.aud]=e.scrollTop; });
+  box.innerHTML=blocks.join('');
+  box.querySelectorAll('.wfscroll').forEach(e=>{ if(scroll[e.dataset.aud]) e.scrollTop=scroll[e.dataset.aud]; });
+  if(!box.dataset.wired){
+    box.dataset.wired='1';
+    box.addEventListener('toggle', ev=>{
+      const det=ev.target;
+      if(!det.classList||!det.classList.contains('wflib')) return;
+      WF_OPEN[det.dataset.aud]=det.open;
+      try{ localStorage.setItem(WF_OPEN_KEY, JSON.stringify(WF_OPEN)); }catch(e){}
+    }, true);  // 'toggle' doesn't bubble
+  }
 }
+const WF_OPEN_KEY='aiStatusWfOpen';
+let WF_OPEN={};
+try{ WF_OPEN=JSON.parse(localStorage.getItem(WF_OPEN_KEY)||'{}')||{}; }catch(e){}
 function renderScout(secId, msgId, bodyId, sc, board){
   const sec=document.getElementById(secId);
   if(!sec) return;
@@ -2694,44 +2726,6 @@ function renderScout(secId, msgId, bodyId, sc, board){
 }
 function renderV100Scout(d){ renderScout('v100scoutsec','v100scoutmsg','v100scout',d.v100_scout,'v100-perf-scout'); }
 function renderModelScout(d){ renderScout('modelscoutsec','modelscoutmsg','modelscout',d.model_scout,'model-engine-scout'); }
-async function syncWorkflow(name, dryRun){
-  const msg=document.getElementById('wfsyncmsg');
-  const out=document.getElementById('wfsyncout');
-  const srcEl=document.getElementById('wfsrc_'+name.replace(/[^A-Za-z0-9_-]/g,'_'));
-  const source=srcEl?srcEl.value.trim():'';
-  document.querySelectorAll('#wfsync button.act').forEach(b=>b.disabled=true);
-  if(msg) msg.textContent=(dryRun?'previewing ':'syncing ')+name+'…';
-  try{
-    let q='actions/sync-workflow?name='+encodeURIComponent(name)+'&dry_run='+(dryRun?'true':'false');
-    if(source) q+='&source='+encodeURIComponent(source);
-    const r=await api(q,{method:'POST'});
-    const d=await r.json();
-    if(!d.ok){
-      const why=esc((d.report&&d.report.error)||d.error||('HTTP '+r.status));
-      if(msg) msg.textContent='failed';
-      if(out) out.textContent='✗ '+name+': '+why;
-      toast('Workflow sync failed: '+why, true);
-    } else {
-      const rep=d.report||{};
-      const ex=Object.keys(rep.exposed||{});
-      const sk=Object.keys(rep.skipped||{});
-      let txt=(dryRun?'PREVIEW ':'SYNCED ')+name+'  (source: '+esc(rep.source||'?')+')\\n';
-      txt+='  exposed: '+(ex.join(', ')||'(none)')+'\\n';
-      if(sk.length) txt+='  skipped: '+sk.map(k=>esc(k)+' ['+esc(rep.skipped[k])+']').join('; ')+'\\n';
-      txt+='  defaults: '+esc(JSON.stringify(rep.defaults||{}))+'\\n';
-      if(rep.restart_needed) txt+='  ⚠ exposed set changed — restart bridges to update the tool schema:\\n    sudo systemctl restart comfyui-mcp comfyui-mcp-secure\\n';
-      else txt+='  ✓ content hot-reloads (no restart needed)\\n';
-      if(dryRun) txt+='  (preview only — nothing written)';
-      if(out) out.textContent=txt;
-      if(msg) msg.textContent=dryRun?'preview ready':'synced';
-      if(!dryRun) toast(name+' synced'+(rep.restart_needed?' — restart bridges to expose new knobs':''));
-    }
-  }catch(e){ if(msg) msg.textContent='error'; if(out) out.textContent='error: '+esc(String(e)); }
-  finally{
-    document.querySelectorAll('#wfsync button.act').forEach(b=>b.disabled=false);
-    if(!dryRun) setTimeout(refresh, 1200);
-  }
-}
 async function serviceAction(name, action){
   const msg=document.getElementById('svcmsg');
   document.querySelectorAll('#services button.act').forEach(b=>b.disabled=true);
@@ -3367,33 +3361,6 @@ class Handler(BaseHTTPRequestHandler):
             _cache["at"] = 0.0  # force the next status poll to re-probe the limit
             body = json.dumps({
                 "ok": ok, "index": index, "watts": watts, "detail": detail[:500],
-            }).encode("utf-8")
-            self._send(200 if ok else 500, body, "application/json")
-        elif path == "/actions/sync-workflow":
-            # Re-import a ComfyUI workflow's defaults into the MCP bridge library
-            # from its latest render (see collect_workflows / _sync_workflow).
-            # Non-privileged (writes only COMFY_MCP_WORKFLOW_DIR as this user).
-            if not STATUS_ACTIONS_ENABLED or not WORKFLOW_SYNC_ENABLED:
-                self._send(403, json.dumps(
-                    {"ok": False, "error": "workflow sync disabled"}
-                ).encode("utf-8"), "application/json")
-                return
-            qs = urllib.parse.parse_qs(
-                self.path.split("?", 1)[1] if "?" in self.path else "")
-            name = (qs.get("name", [""])[0]).strip()
-            source = (qs.get("source", [""])[0]).strip()
-            dry_run = (qs.get("dry_run", ["false"])[0]).lower() in (
-                "1", "true", "yes", "on")
-            if not name:
-                self._send(400, json.dumps(
-                    {"ok": False, "error": "missing workflow name"}
-                ).encode("utf-8"), "application/json")
-                return
-            ok, report = _sync_workflow(name, source=source, dry_run=dry_run)
-            if ok and not dry_run:
-                _cache["at"] = 0.0  # force re-probe so the panel reflects new meta
-            body = json.dumps({
-                "ok": ok, "name": name, "dry_run": dry_run, "report": report,
             }).encode("utf-8")
             self._send(200 if ok else 500, body, "application/json")
         else:

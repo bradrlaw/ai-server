@@ -5,8 +5,14 @@ Why this exists
 ---------------
 ComfyUI's ``/prompt`` API only accepts *API-format* graphs
 (``{node_id: {class_type, inputs}}``). The bridge keeps its own pre-converted,
-parameterized copies in ``config/comfyui-mcp/workflows/`` — which drift from the
-workflow you actually tuned in the ComfyUI UI (wrong LoRA, stale steps, etc.).
+parameterized copies of workflows, which drift from the workflow you actually
+tuned in the ComfyUI UI (wrong LoRA, stale steps, etc.).
+
+Since ADR-0050 the bridges build their libraries automatically from workflows
+saved in ComfyUI's ``mcp/family`` / ``mcp/owner`` folders
+(``comfyui_workflow_export.py`` converts them with the ComfyUI frontend's own
+``graphToPrompt`` and calls :func:`import_workflow` here). This CLI remains for
+ad-hoc imports from a render or an API-format JSON.
 
 Rather than re-implement ComfyUI's fragile UI->API conversion, we reuse
 ComfyUI's *own* authoritative conversion: every image/video ComfyUI renders
@@ -32,7 +38,8 @@ Rules that keep it correct and general:
     two-stage sampler. Use a title tag to expose one specifically.
   * **Title tags** are the authoritative escape hatch: rename a node in the UI
     to include ``@steps`` / ``@seed`` / ``@width`` / ``@length`` / ``@fps`` /
-    ``@prompt`` / ``@negative`` / ``@input_image`` / ``@denoise`` (optionally
+    ``@prompt`` / ``@negative`` / ``@input_image`` / ``@input_image_2`` /
+    ``@input_image_3`` / ``@denoise`` (optionally
     ``@steps:8`` to also pin the default). The tagged node's matching input is
     bound to that param regardless of topology or value conflicts.
   * The concrete UI value of every exposed knob is captured into the sidecar
@@ -44,8 +51,8 @@ Rules that keep it correct and general:
     two untitled encoders (e.g. ``TextEncodeQwenImageEditPlus``) still expose
     ``prompt`` and ``negative_prompt``.
   * The graph's save ``filename_prefix`` is recorded as ``source_prefix`` in the
-    meta, so a later plain sync (status page) finds the newest render even when
-    the prefix isn't the workflow name with '_' -> '-'.
+    meta, so a later ``--from-output``-style re-import finds the newest render
+    even when the prefix isn't the workflow name with '_' -> '-'.
 
 Usage
 -----
@@ -54,9 +61,10 @@ Usage
     scripts/comfyui_workflow_import.py foo --from-api /path/exported_api.json --dry-run
 
 Changing which params are exposed changes the advertised tool schema, so after a
-first import (or a change to the exposed set) restart the bridges:
-    sudo systemctl restart comfyui-mcp comfyui-mcp-secure
-Content-only edits (LoRA/steps values) hot-reload with no restart.
+manual import into a bridge's library (or a change to the exposed set) restart
+that bridge (``sudo systemctl restart comfyui-mcp`` / ``comfyui-mcp-secure``).
+Content-only edits (LoRA/steps values) hot-reload with no restart. The
+exporter's watcher handles both cases itself.
 """
 
 from __future__ import annotations
@@ -113,10 +121,14 @@ KNOBS: dict[str, dict[str, Any]] = {
     "prompt":          {"names": ("prompt", "text", "positive"),        "type": str,   "ph": "PARAM_PROMPT"},
     "negative_prompt": {"names": ("negative_prompt",),                  "type": str,   "ph": "PARAM_NEGATIVE_PROMPT"},
     "input_image":     {"names": ("image",),                            "type": str,   "ph": "PARAM_INPUT_IMAGE", "kind": "image"},
+    # Extra reference images (multi-image edit). Tag-only and optional: when the
+    # caller omits one, the image saved in the workflow is used.
+    "input_image_2":   {"names": ("image",),                            "type": str,   "ph": "PARAM_INPUT_IMAGE_2", "kind": "image"},
+    "input_image_3":   {"names": ("image",),                            "type": str,   "ph": "PARAM_INPUT_IMAGE_3", "kind": "image"},
 }
 # Knobs never auto-detected (only via an explicit title tag) because their input
 # name is too generic / ambiguous to grab safely.
-_TAG_ONLY = {"duration"}
+_TAG_ONLY = {"duration", "input_image_2", "input_image_3"}
 # Params that must always be supplied by the caller (no sensible UI default).
 REQUIRED_PARAMS = {"prompt", "input_image"}
 # Params excluded from captured defaults (handled specially at render time).
@@ -133,6 +145,12 @@ _TAG_ALIASES = {
     "image": "input_image",
     "img": "input_image",
     "input": "input_image",
+    "image_2": "input_image_2",
+    "image2": "input_image_2",
+    "input_image2": "input_image_2",
+    "image_3": "input_image_3",
+    "image3": "input_image_3",
+    "input_image3": "input_image_3",
     "sampler": "sampler_name",
     "frames": "length",
     "num_frames": "length",
@@ -505,6 +523,15 @@ def templatize(graph: dict) -> tuple[dict, dict]:
             val = graph[src_id]["inputs"][src_in]
             add_candidate(role, src_id, src_in, val)
 
+    # An input claimed by a title tag belongs to that param only: drop it from
+    # every other param's auto candidates (e.g. a Load Image tagged
+    # @input_image_2 must not also be auto-bound to input_image).
+    claimed = {(n, i) for binds in tags.values() for (n, i, _p) in binds}
+    for param in list(candidates):
+        candidates[param] = [c for c in candidates[param] if (c[0], c[1]) not in claimed]
+        if not candidates[param]:
+            del candidates[param]
+
     params: dict[str, dict] = {}
     defaults: dict[str, Any] = {}
     exposed: dict[str, dict] = {}
@@ -528,6 +555,14 @@ def templatize(graph: dict) -> tuple[dict, dict]:
             binds = candidates.get(param, [])
             values = [v for (_n, _i, v) in binds]
             bindings = [(n, i) for (n, i, _v) in binds]
+            # Several image loaders are separate inputs even when they hold the
+            # same (or no) image: never feed one caller image into all of them.
+            if spec.get("kind") == "image" and len({n for (n, _i) in bindings}) > 1:
+                skipped[param] = (
+                    f"{len(bindings)} image loaders; tag them @input_image, "
+                    "@input_image_2, @input_image_3 to expose"
+                )
+                continue
             # Equal-value gate: only expose if all bound values agree.
             if len({json.dumps(v, sort_keys=True) for v in values}) > 1:
                 skipped[param] = (
@@ -567,7 +602,7 @@ def templatize(graph: dict) -> tuple[dict, dict]:
 
 def _value_type_ok(knob: str, val: Any) -> bool:
     t = KNOBS[knob]["type"]
-    if knob in ("prompt", "negative_prompt", "sampler_name", "scheduler", "input_image"):
+    if knob in ("prompt", "negative_prompt", "sampler_name", "scheduler") or KNOBS[knob].get("kind") == "image":
         return isinstance(val, str)
     if t is int:
         return isinstance(val, bool) is False and isinstance(val, (int,)) and not isinstance(val, bool)
@@ -621,6 +656,7 @@ def import_workflow(
     source: str,
     dest_dir: Path = DEFAULT_WORKFLOW_DIR,
     dry_run: bool = False,
+    extra_meta: Optional[dict] = None,
 ) -> dict:
     # Collapse to a bare filename-safe stem (no '.', '/', or '..' survive the
     # substitution), then independently re-verify with the normpath+startswith
@@ -647,6 +683,8 @@ def import_workflow(
     prefix = save_prefix(graph)
     if prefix:
         meta["source_prefix"] = prefix
+    if extra_meta:
+        meta.update(extra_meta)
     meta["hash"] = hashlib.sha256(templ_json.encode()).hexdigest()[:16]
     meta_json = json.dumps(meta, indent=2, sort_keys=True)
 
