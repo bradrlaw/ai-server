@@ -29,14 +29,16 @@ def main():
     lines = [f"training GPU: idx{gpu} (V100 32 GB; set by the owner on the status page)",
              f"a job pauses the LLM(s) on that card while it runs: {paused}"]
     leases = gpu_lease.all_leases()
-    if not leases:
+    live = {g: l for g, l in leases.items() if l["live"]}
+    if not live:
         lines.append("GPU leases: none (no training job running)")
-    for lease in leases:
-        lines.append(f"GPU lease: {gpu_lease.describe(lease)}")
+    for g, lease in sorted(leases.items()):
+        state = "reserved by" if lease["live"] else "stale lease (holder gone, cleared within 60 s) of"
+        lines.append(f"GPU idx{g}: {state} {gpu_lease.describe(lease)}")
     try:
         used = gpu_lease.used_mb(gpu)
         if used is not None:
-            note = "" if leases else " (the LLM; it's unloaded when a job starts)"
+            note = "" if live else " (the LLM; it's unloaded when a job starts)"
             lines.append(f"idx{gpu} VRAM in use: {used} MiB{note}")
     except Exception:
         pass

@@ -22,6 +22,8 @@ CLI (stdlib + PyYAML):
   gpu_lease.py release --gpu N --force   drop a lease whatever its holder (then warm)
   gpu_lease.py warm --gpu N              warm the card's daily model(s)
 """
+import contextlib
+import fcntl
 import json
 import os
 import subprocess
@@ -183,24 +185,57 @@ def _ask_comfyui(gpu, label):
     return True
 
 
-def _write_new(gpu, lease):
+@contextlib.contextmanager
+def _locked(gpu):
+    """Per-card lock around creating/removing its lease, so a holder's check-then-unlink can't
+    delete a lease that someone else wrote in between."""
     os.makedirs(LEASE_DIR, mode=0o700, exist_ok=True)
-    fd = os.open(_path(gpu), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w") as f:
-        json.dump(lease, f)
-
-
-def _remove(gpu, lease=None):
-    """Remove the lease file; with `lease`, only if it still names that holder."""
-    if lease is not None:
-        cur = read(gpu)
-        if not cur or (cur.get("pid"), cur.get("start")) != (lease.get("pid"), lease.get("start")):
-            return False
+    fd = os.open(os.path.join(LEASE_DIR, f"gpu{gpu}.lock"), os.O_RDWR | os.O_CREAT, 0o600)
     try:
-        os.unlink(_path(gpu))
-        return True
-    except FileNotFoundError:
-        return False
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def _write_new(gpu, lease):
+    """Publish the lease atomically (a complete file or none): FileExistsError if the card is taken."""
+    os.makedirs(LEASE_DIR, mode=0o700, exist_ok=True)
+    tmp = f"{_path(gpu)}.{os.getpid()}.tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(lease, f)
+        with _locked(gpu):
+            os.link(tmp, _path(gpu))
+    finally:
+        os.unlink(tmp)
+
+
+def _same(a, b):
+    return bool(a) and bool(b) and (a.get("pid"), a.get("start")) == (b.get("pid"), b.get("start"))
+
+
+def _remove(gpu, lease):
+    """Remove the card's lease file, but only if it still names that holder."""
+    with _locked(gpu):
+        if not _same(read(gpu), lease):
+            return False
+        try:
+            os.unlink(_path(gpu))
+            return True
+        except FileNotFoundError:
+            return False
+
+
+def _remove_unreadable(gpu, min_age=10.0):
+    """Drop a lease file nobody can parse (not written by this version), once it's clearly old."""
+    with _locked(gpu):
+        try:
+            if read(gpu) is None and time.time() - os.stat(_path(gpu)).st_mtime > min_age:
+                os.unlink(_path(gpu))
+        except FileNotFoundError:
+            pass
 
 
 def acquire(gpu, owner, label, pid=None):
@@ -214,7 +249,7 @@ def acquire(gpu, owner, label, pid=None):
     pid = pid or os.getpid()
     lease = {"gpu": int(gpu), "pid": pid, "start": _proc_start(pid), "owner": owner,
              "label": label, "since": int(time.time())}
-    for _ in range(2):
+    for _ in range(3):
         try:
             _write_new(gpu, lease)
             break
@@ -222,7 +257,11 @@ def acquire(gpu, owner, label, pid=None):
             cur = read(gpu)
             if is_live(cur):
                 raise LeaseError(f"GPU {gpu} is already reserved by {describe(cur)}.")
-            _remove(gpu, cur)  # stale: its holder is gone
+            if cur:
+                _remove(gpu, cur)  # stale: its holder is gone
+            else:
+                _remove_unreadable(gpu)
+                time.sleep(0.2)
     else:
         raise LeaseError(f"couldn't create the lease on GPU {gpu} (raced another holder)")
     try:
