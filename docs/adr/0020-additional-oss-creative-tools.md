@@ -204,3 +204,31 @@ torch ≥2.7 could use a cu126 wheel, or a 2.8–2.10 cu128 one, after a re-test
 2026-10-15 with `torch._C._cuda_getArchFlags()`: the ai-toolkit, Fooocus and InvokeAI
 venvs and SwarmUI's backend venv all report `sm_50 sm_60 sm_70 …`. Only the installer
 comments and the docs changed.
+
+## Addendum 2026-12-16: ai-toolkit v0.14.3, pinned and patched for torch 2.6
+
+ai-toolkit moved from `f4e9130` (v0.12.8, 2026-08-07) to `012d09f68` (v0.14.3,
+2026-12-15). That is 286 upstream commits, including fixes for path traversal in the
+caption/delete routes and for missing auth on write endpoints. Torch stays at
+2.6.0+cu124. The only dependency changes were `torchcodec` 0.9.1 → 0.15.0, which we
+keep at 0.3.0, and `fastapi`/`uvicorn`, which were already in the venv via gradio. A
+pip dry-run changed nothing.
+
+Three changes to how we run it:
+- **Patched for torch 2.6.** Upstream `custom_op` kernels return `list[torch.Tensor]`,
+  which torch 2.6 rejects. Because of that, `extensions_built_in.diffusion_models`
+  (all the modern image/video models) had not imported even on v0.12.8.
+  `scripts/patch-ai-toolkit-torch26.py` rewrites those signatures to `typing.List`.
+  After that, all 360 modules import (on v0.12.8: 127 plus the broken package).
+- **Pinned and staged.** `install-ai-toolkit.sh` checks out a tested `AITK_REF` instead of
+  `git pull`. It refuses to run while the service is up, and it backs up the DB first.
+  Upgrades are staged in a separate clone (`AITK_REPO`), as for llama.cpp (ADR-0043).
+- **Auth on.** The UI was reachable from the LAN and the tailnet with no auth, and
+  `/api/settings` returns the HF token. The installer now generates `AI_TOOLKIT_AUTH`
+  in `ui.env`. This also prepares for an agent-facing MCP bridge, which would
+  authenticate with the same token.
+
+Audio/video training still needs system FFmpeg: torchcodec cannot load at all without
+it, and the new audio code also uses torchcodec encoders. No GPU training run was done
+for this upgrade, because both V100s were serving models.
+
