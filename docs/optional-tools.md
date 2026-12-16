@@ -147,6 +147,42 @@ sudo systemctl enable --now ai-toolkit-ui
 The UI is then at `http://<server>:8675`. It appears on the
 [status page](server-setup.md) Services panel ("AI Toolkit").
 
+**Training GPU (ADR-0052).** The UI stays on and uses no GPU while idle. Each training job
+runs on **one V100, chosen on the status page** (the AI Toolkit row's idx1/idx2 selector;
+default idx2). The `gpu_ids` set in the UI is ignored. When a job starts it leases that card
+through [`scripts/gpu_lease.py`](../scripts/gpu_lease.py), using the `sitecustomize` hook that
+`ai-toolkit-ui.service` puts on `PYTHONPATH`:
+
+- the LLM on that card is unloaded (idx1 = `coding`, idx2 = `chat`) and reloaded when the job ends;
+- ComfyUI is asked to let go of the card;
+- llama-swap and ComfyUI refuse to load onto the card until the job ends.
+
+If the card can't be freed (for example, a render is running), the job exits 75 straight away.
+Check the cards with `python3 scripts/gpu_lease.py status`. A lease left behind by a
+dead job is cleared by the status service within 60 s, or at once with `gpu_lease.py sweep`.
+
+**MCP bridge (agents drive training).** `ai-toolkit-mcp.service` (`:9002`, mcpo entry
+`ai-toolkit`, admin-only in Open WebUI) runs our fork of griptape's
+[ai-toolkit MCP server](https://github.com/bradrlaw/griptape-nodes-library-ai-toolkit-mcp/tree/aiserver).
+The unit sets these knobs:
+
+- datasets come only from `ai-toolkit/datasets` and `/srv/ai/datasets`;
+- all jobs go on one queue;
+- `ai_toolkit_status` includes this machine's `site_status`;
+- `training_guide('site')` serves [`config/ai-toolkit-mcp/site-notes.md`](../config/ai-toolkit-mcp/site-notes.md).
+
+Like the secure ComfyUI bridge, only localhost and mcpo can reach it (ADR-0026).
+
+```bash
+/srv/ai/scripts/setup-ai-toolkit-mcp.sh                 # as brad: fork at AITK_MCP_REF -> venvs/ai-toolkit-mcp
+sudo /srv/ai/scripts/install-ai-toolkit-mcp-service.sh  # unit
+sudo /srv/ai/scripts/setup-firewall.sh                  # container -> host :9002
+/srv/ai/scripts/verify-mcp-lockdown.sh --section aitk
+```
+
+To update the bridge, rebase the fork's `aiserver` branch on upstream, push it, bump
+`AITK_MCP_REF`, and re-run the setup script. The setup script also runs the fork's tests.
+
 **Auth (on by default since 2026-12-16).** `:8675` is reachable from the LAN and the
 tailnet, and without auth anyone there can read the HF token from `GET /api/settings`.
 When `AI_TOOLKIT_AUTH` is set, the UI asks for the token once per browser and 401s the

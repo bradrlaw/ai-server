@@ -1,0 +1,52 @@
+[Unit]
+Description=ai-toolkit MCP bridge — lets agents (via mcpo) build datasets and run LoRA training jobs in ai-toolkit (:8675)
+Documentation=https://github.com/bradrlaw/griptape-nodes-library-ai-toolkit-mcp/tree/aiserver
+# Our fork (branch aiserver) of griptape's ai-toolkit MCP server, checked out at
+# src/ai-toolkit-mcp by scripts/setup-ai-toolkit-mcp.sh. Bridge only: no GPU. The training
+# card is picked on the status page; each job leases that card (scripts/gpu_lease.py
+# via the ai-toolkit sitecustomize hook), so nothing here touches a GPU. ADR-0052.
+After=network-online.target ai-toolkit-ui.service docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=brad
+Group=brad
+WorkingDirectory=/srv/ai/src/ai-toolkit-mcp
+# AI_TOOLKIT_AUTH (the UI's bearer token) lives only in this 0600 file, never in the unit or git.
+EnvironmentFile=/srv/ai/ai-toolkit/ui.env
+Environment=AI_TOOLKIT_URL=http://127.0.0.1:8675
+# Same $HOME as ai-toolkit-ui, so both share the Hugging Face cache (create_job reuses cached weights).
+Environment=HOME=/home/brad
+Environment=AI_TOOLKIT_MCP_TRANSPORT=streamable-http
+# 0.0.0.0, but the IP filter below admits only localhost and mcpo (mcp-secure net),
+# as for comfyui-mcp-secure (ADR-0026). Not the gateway IP: Docker creates that
+# interface after boot.
+Environment=AI_TOOLKIT_MCP_HOST=0.0.0.0
+Environment=AI_TOOLKIT_MCP_PORT=9002
+# Host headers we answer (DNS-rebinding guard): mcpo via the mcp-secure gateway, local tools.
+Environment=AI_TOOLKIT_MCP_ALLOWED_HOSTS=172.31.250.1:9002,127.0.0.1:9002,localhost:9002
+# create_dataset may only upload images from these folders (owner's choice).
+Environment=AI_TOOLKIT_MCP_ALLOWED_PATHS=/srv/ai/ai-toolkit/datasets:/srv/ai/datasets
+# One queue, so jobs run one at a time; the sitecustomize hook maps it to the chosen card.
+Environment=AI_TOOLKIT_MCP_GPU_IDS=0
+Environment="AI_TOOLKIT_MCP_STATUS_CMD=/usr/bin/python3 /srv/ai/scripts/ai-toolkit-site-status.py"
+Environment=AI_TOOLKIT_MCP_SITE_NOTES=@/srv/ai/config/ai-toolkit-mcp/site-notes.md
+# --- Network lockdown (ADR-0026 pattern) -------------------------------------------
+# The bridge injects AI_TOOLKIT_AUTH and has no auth of its own, so who can reach it is
+# the access control. In-kernel filter on every socket of this unit: in from localhost
+# and the internal mcp-secure Docker network (mcpo only), out to localhost (ai-toolkit
+# :8675). Everything else, LAN, Tailscale, other containers and the internet, is
+# dropped; the bridge needs nothing else. Verify: scripts/verify-mcp-lockdown.sh
+IPAddressAllow=localhost 172.31.250.0/29
+IPAddressDeny=any
+ExecStart=/srv/ai/venvs/ai-toolkit-mcp/bin/ai-toolkit-mcp
+# mcpo doesn't retry a backend that was down when it started: bounce it once we answer.
+ExecStartPost=-/bin/bash -c 'for i in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:9002/mcp && { sleep 2; docker restart mcpo 2>/dev/null || true; exit 0; }; sleep 2; done'
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target
