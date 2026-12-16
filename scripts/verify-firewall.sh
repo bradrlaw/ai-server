@@ -204,6 +204,9 @@ declare -A WHO=(
 for p in ${DOCKER_HOST_PORTS//,/ }; do
   if [[ $p == 9001 ]]; then
     c=mcpo tgt="$SECURE_GW:9001" what="secure ComfyUI MCP bridge via mcp-secure"
+  elif [[ $p == 9002 ]]; then
+    # Same lockdown as 9001: the unit's IP filter admits only mcp-secure (ADR-0052).
+    c=mcpo tgt="$SECURE_GW:9002" what="ai-toolkit MCP bridge via mcp-secure"
   elif [[ -n ${WHO[$p]:-} ]]; then
     c=${WHO[$p]%%|*} tgt="$HOST_GW:$p" what=${WHO[$p]#*|}
   else
