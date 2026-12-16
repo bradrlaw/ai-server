@@ -41,6 +41,11 @@
       "type": "streamable-http",
       "url": "http://172.31.250.1:9001/mcp"
     },
+    "ai-toolkit": {
+      "//": "LoRA / fine-tune training in ai-toolkit (:8675) via our fork of griptape's ai-toolkit MCP server (branch aiserver), served by scripts/ai-toolkit-mcp.service on the host at :9002. Same lockdown as comfyui-secure: reached ONLY over the internal 'mcp-secure' network (gateway 172.31.250.1); the unit's IP filter admits just localhost + that /29 (ADR-0026). The bridge injects AI_TOOLKIT_AUTH from ai-toolkit/ui.env. Admin-only in Open WebUI. Jobs train on the card picked on the status page, one at a time, and pause that card's LLM (GPU lease, ADR-0052). Tools: ai_toolkit_status, training_guide (topic 'site' = this machine's rules), list_models, list/create_dataset, get/set_captions, auto_caption_dataset, create/update/start/stop_job, get_job_log, get_loss, view_samples, etc.",
+      "type": "streamable-http",
+      "url": "http://172.31.250.1:9002/mcp"
+    },
     "browser-fetch": {
       "//": "Headless Chromium fetch for sites that block plain HTTP clients (Reddit). Native host service scripts/browser-fetch-mcp.service (docker/mcpo/browser_fetch_mcp.py) on :9130; port is in the ADR-0028 container->host allowlist. Tools: browser_fetch, reddit_search. SSRF-guarded to public hosts. ADR-0034.",
       "type": "streamable-http",
