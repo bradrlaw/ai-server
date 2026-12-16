@@ -144,10 +144,13 @@ models:
   # MTP: self-spec draft-mtp n_max=2. On 3.6 the dual-V100 split @32k f16 KV gave
   # decode 24.1 -> 42.1 t/s (+75%), ~87% acceptance, lossless (main model verifies);
   # VRAM only +~1.8GB. The dual-card split-mode MTP path works on our llama.cpp build.
+  # ttl: on-demand slots idle 1 h before unloading (was 300 s here; `flash` keeps 2 h for
+  # paused agent sessions, PR #80). An unload drops the KV/prompt cache, and a request
+  # for any other model on these cards still evicts it.
   "big":
     name: "Qwen3.8-27B (UD-Q8_K_XL, MTP) — max quality, dual-V100, 256k"
     description: "Q8 dynamic 27B split across both V100s, full f16 KV @ 256k, MTP self-spec decode. Preempts coding+chat."
-    ttl: 300
+    ttl: 3600
     env:
       - "CUDA_DEVICE_ORDER=PCI_BUS_ID"
       - "CUDA_VISIBLE_DEVICES=1,2"
