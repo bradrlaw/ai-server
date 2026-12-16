@@ -32,7 +32,7 @@ set -uo pipefail   # no -e: every step is checked so the restart in the EXIT tra
 # Enabled at boot. Restarted after the reload if they were running (llama-swap first).
 ALWAYS_ON=(llama-swap comfyui-open comfyui-secure ai-toolkit-ui)
 # Disabled at boot, started by hand from the status page. Stopped and left stopped.
-ON_DEMAND=(comfyui-qwen fooocus swarmui invokeai comfyui)
+ON_DEMAND=(fooocus swarmui invokeai comfyui)
 UVM_DEV=/dev/nvidia-uvm
 # Overridable for tests; sudo's env_reset drops both in real runs.
 LLAMA_SERVER=${LLAMA_SERVER:-/srv/ai/src/llama.cpp/build/bin/llama-server}

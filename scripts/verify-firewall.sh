@@ -229,7 +229,7 @@ done
 if (( !PRE )); then
 hdr "container -> host: other listening ports must be refused (agent containers)"
 BLOCKED=( "22|$HOST_GW|SSH" "9100|$HOST_GW|plan-build MCP" "8675|$HOST_GW|AI Toolkit"
-          "8189|$HOST_GW|ComfyUI secure" "8190|$HOST_GW|ComfyUI qwen" )
+          "8189|$HOST_GW|ComfyUI secure" )
 [[ -n $LAN_IP ]] && BLOCKED+=( "445|$LAN_IP|Samba (LAN address)"
                               "3000|$LAN_IP|Open WebUI published, same-network hairpin" )
 for c in hermes open-webui; do

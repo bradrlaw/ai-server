@@ -89,14 +89,12 @@ DEFAULT_OUTPUT_DIRS = [
     Path("/srv/ai/comfyui/output-secure"),
     Path("/srv/ai/comfyui/output"),
 ]
-# Deliberately NOT scanned: comfyui-qwen's renders (ADR-0024). That instance runs its
-# own newer ComfyUI tree for Qwen-Image 2.1, but the bridges render on comfyui-open /
-# comfyui-secure (the H3-pinned tree), which lacks those nodes, so an imported Qwen
-# workflow would be advertised as a tool and then fail at render time. Listed here
-# only so a prefix that matches nothing else gets a clear error. An explicit
+# Deliberately NOT scanned: the retired comfyui-qwen instance's old renders (ADR-0024;
+# Qwen-Image 2.1 now runs on comfyui-open/secure, whose outputs are scanned above).
+# Listed only so a prefix that matches nothing else gets a clear error. An explicit
 # --output-dir / --from-media (or a full path on the status page) still imports it.
 UNSUPPORTED_OUTPUT_DIRS = {
-    Path("/srv/ai/comfyui-qwen/output-qwen"): "comfyui-qwen (Qwen-Image 2.1, ADR-0024)",
+    Path("/srv/ai/comfyui-qwen/output-qwen"): "comfyui-qwen (retired, ADR-0024)",
 }
 
 # --------------------------------------------------------------------------- #

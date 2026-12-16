@@ -40,14 +40,8 @@ install -d -m 0700 -o brad -g brad "$COMFY/login"
 chmod 0700 "$COMFY/user" "$COMFY/custom_nodes_secure/ComfyUI-Login"   # plugin dir holds .secret-key.txt
 
 echo "==> Installing the free_gpu hook (custom node that frees the card before a render)"
-# Shared by both instances (one custom_nodes tree). comfyui-qwen loads its own copy
-# from custom_nodes_qwen; refresh it too so the two never drift (it picks it up on
-# its next start).
+# Shared by both instances (one custom_nodes tree).
 install -m 0644 -o brad -g brad "$SRC/comfyui-free-gpu-node.py" "$COMFY/custom_nodes/free_gpu.py"
-QWEN_NODES=/srv/ai/comfyui-qwen/custom_nodes_qwen
-if [[ -d "$QWEN_NODES" ]]; then
-  install -m 0644 -o brad -g brad "$SRC/comfyui-free-gpu-node.py" "$QWEN_NODES/free_gpu.py"
-fi
 
 echo "==> Installing the MiniMax-H3 fp16 fix (custom node; active only with --fp16-unet)"
 install -m 0644 -o brad -g brad "$SRC/comfyui-minimax-h3-fp16-node.py" "$COMFY/custom_nodes/minimax_h3_fp16_fix.py"

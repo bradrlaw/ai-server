@@ -3,7 +3,7 @@
 #
 # The server-status service runs as `brad` and needs passwordless sudo for EXACTLY
 # these systemctl start/stop commands and nothing else:
-#   * ComfyUI (comfyui-open/comfyui-secure/comfyui-qwen) — the running ones are
+#   * ComfyUI (comfyui-open/comfyui-secure) — the running ones are
 #     stopped during quiet hours to release the V100 CUDA contexts, and only those
 #     are restarted at window end; also the dashboard per-row Start/Stop buttons
 #     (POST /actions/comfyui). Quiet hours and the buttons both use the single-unit
@@ -28,10 +28,9 @@
 # update the unit lists below to match (order-sensitive — sudo matches the exact
 # argument vector).
 
-brad ALL=(root) NOPASSWD: /usr/bin/systemctl start comfyui-open comfyui-secure comfyui-qwen, /usr/bin/systemctl stop comfyui-open comfyui-secure comfyui-qwen
+brad ALL=(root) NOPASSWD: /usr/bin/systemctl start comfyui-open comfyui-secure, /usr/bin/systemctl stop comfyui-open comfyui-secure
 brad ALL=(root) NOPASSWD: /usr/bin/systemctl start comfyui-open, /usr/bin/systemctl stop comfyui-open
 brad ALL=(root) NOPASSWD: /usr/bin/systemctl start comfyui-secure, /usr/bin/systemctl stop comfyui-secure
-brad ALL=(root) NOPASSWD: /usr/bin/systemctl start comfyui-qwen, /usr/bin/systemctl stop comfyui-qwen
 brad ALL=(root) NOPASSWD: /usr/bin/systemctl start ai-toolkit-ui, /usr/bin/systemctl stop ai-toolkit-ui
 brad ALL=(root) NOPASSWD: /usr/bin/systemctl start fooocus, /usr/bin/systemctl stop fooocus
 brad ALL=(root) NOPASSWD: /usr/bin/systemctl start swarmui, /usr/bin/systemctl stop swarmui
