@@ -1,6 +1,6 @@
 # ADR-0024: On-demand Qwen-Image 2.1 ComfyUI instance (`comfyui-qwen`, :8190)
 
-- **Status:** Accepted
+- **Status:** Superseded (retired 2026-12-16, see the addendum)
 - **Date:** 2026-09-25
 - **Deciders:** @bradrlaw (+ Copilot CLI)
 
@@ -264,3 +264,19 @@ under `mcp/family` / `mcp/owner` in their own ComfyUI instance, so `comfyui-qwen
 never offered as bridge tools unless they are saved into one of those folders on `comfyui-open` or
 `comfyui-secure`. If that instance lacks the nodes, the export is refused (missing node types) and
 the error is shown on the status page.
+
+## Addendum 2026-12-16: retired
+- The main tree has run ComfyUI v0.48.2 on torch 2.8.0+cu128 since 2026-12-13 (ADR-0041), which
+  covers both reasons for this instance: ComfyUI ≥ 0.37 for the Qwen-Image 2.1 nodes, and torch ≥ 2.7
+  for comfy-kitchen.
+- Qwen-Image 2.1 renders finished there with no OOM under DynamicVRAM, the allocator this instance
+  had to disable on 0.37:
+  - bf16 in 36 s on `comfyui-open` (2026-12-15);
+  - bf16 in 149 s and turbo int8_convrot in 317 s on `comfyui-secure` (2026-12-16, journal).
+- Owner decision: retire it. The unit and extra-paths file are removed from the repo, and so are
+  its status-page row, quiet-hours entry, sudoers lines and `comfyui-open`'s
+  `FREE_GPU_YIELD_TO=comfyui-qwen.service`.
+- The Viggle turbo node (`viggle_turbo.py`) and its two workflows were copied into the main tree.
+  They load on the next ComfyUI restart and haven't been render-tested on 0.48 yet; the owner will
+  do that later. The 0.48 tree already has every other node type they use.
+- `/srv/ai/comfyui-qwen` and `venvs/comfyui-qwen` (~8 GB) stay on disk for now, unused.

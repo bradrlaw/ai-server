@@ -431,7 +431,7 @@ QUIET_STATE_FILE = os.environ.get(
     "QUIET_STATE_FILE", "/srv/ai/var/status-service/quiet-paused"
 )
 # ComfyUI units that quiet hours stopped at window start. The window end restarts
-# ONLY these, so on-demand instances (comfyui-qwen, ADR-0024) and anything you had
+# ONLY these, so on-demand instances and anything you had
 # stopped yourself stay off. Persisted so a service restart mid-window still
 # restores them; a list written before the current boot is ignored (the reboot
 # already put every unit back to its boot default).

@@ -29,10 +29,6 @@ Environment=LLAMASWAP_URL=http://127.0.0.1:9090
 Environment=FREE_GPU_KEEP=chat,small,small-uncensored
 Environment=FREE_GPU_IDLE_SECS=300
 Environment=FREE_GPU_RESTORE=coding
-# comfyui-qwen (on-demand, ~29 GB per render) shares idx1. While it runs, never warm
-# `coding` back onto the card: the idle watchdog still releases this instance's own
-# cached models, and warms `coding` back once comfyui-qwen stops (audit C8).
-Environment=FREE_GPU_YIELD_TO=comfyui-qwen.service
 # Optional per-instance extra args (currently only --fp16-unet), toggled from the
 # status page. Lives on tmpfs (/run) so it AUTO-RESETS to empty on every boot —
 # native fp16 never silently persists across a reboot. The leading '-' makes a

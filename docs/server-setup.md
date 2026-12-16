@@ -357,7 +357,7 @@ sudo scripts/gpu-uvm-reset.sh         # stop GPU services, reload nvidia_uvm, ch
 ```
 Everything on the GPUs is interrupted. It restarts only the always-on services that were
 running (llama-swap, comfyui-open, comfyui-secure, ai-toolkit-ui) and lists the on-demand ones
-it left stopped (comfyui-qwen, Fooocus, SwarmUI, InvokeAI): start those again from the status
+it left stopped (Fooocus, SwarmUI, InvokeAI): start those again from the status
 page. If it ends with "Finished with problems", reboot.
 
 ### Restart the app tier (Docker Compose)
@@ -487,7 +487,7 @@ only at the window's two boundaries:
   and that model stays loaded until the window ends. ComfyUI stays stopped; use the
   dashboard's per-row **▶ Start** if you need it.
 - **Window end:** it clears every instance's native-fp16 flag, then restarts **only the
-  ComfyUI units it stopped**. On-demand `comfyui-qwen` and anything you had stopped yourself
+  ComfyUI units it stopped**. Anything you had stopped yourself
   stay off (audit C7). It re-warms the daily set (`coding`, `chat`) and resumes the `small`
   keeper. Managed creative tools are not restarted.
 
@@ -573,61 +573,19 @@ sudo systemctl restart server-status
 The toggle needs no extra sudoers entry (the status service writes the `/run` file as its own
 user); only Start/Stop go through the existing scoped rule.
 
-#### On-demand Qwen-Image 2.1 instance (`comfyui-qwen`, :8190)
-A **separate, self-contained, login-gated** ComfyUI **v0.37.2** instance runs the new
-Qwen-Image 2.1 unified generate+edit model. It is isolated from the main tree
-(v0.48.2 since 2026-12-13, ADR-0041) but **shares the model store**.
-Full design + rationale in **ADR-0024**. Key facts:
-- App tree `/srv/ai/comfyui-qwen`, venv `/srv/ai/venvs/comfyui-qwen` (**torch 2.8.0+cu128** —
-  `comfy-kitchen` needs torch ≥ 2.7; torch 2.8's cu128 wheel still ships Volta sm_70 kernels,
-  but 2.11+'s and PyPI's cu130 default don't, so don't let torch drift up here — see the
-  [wheel table](optional-tools.md#which-torch-wheels-run-on-the-v100s-sm_70)).
-- Pinned to **idx1 (V100 #1), shared with `comfyui-open`**; the `free_gpu` node evicts the
-  idx1 LLM (`coding`) on generate but never warms it back (`FREE_GPU_RESTORE=` is empty).
-  While this unit runs, `comfyui-open` still releases its own cached models when idle but
-  doesn't warm `coding` back. Once this unit stops, `comfyui-open` warms `coding` back
-  (`FREE_GPU_YIELD_TO`, audit C8). Don't render on both instances at once: each can need
-  ~29 GB of the 32 GB card.
-- **Login-gated** (ComfyUI-Login in `custom_nodes_qwen`); set the password on first visit to
-  `:8190/login`. Shares `/srv/ai/comfyui/models` via `scripts/comfyui-qwen-extra-paths.yaml`;
-  separate `output-qwen`/`input-qwen`/`temp-qwen`/user dir.
-- **`--disable-dynamic-vram` is required** — ComfyUI 0.37's DynamicVRAM allocator OOMs on the
-  WanVAE decode; classic offloading peaks ~29 GB (full bf16, 1024²) with headroom.
-- Models (shared tree): `diffusion_models/qwen_image_2.1_bf16.safetensors`,
-  `text_encoders/qwen3vl_8b_bf16.safetensors` (+ `qwen3vl_8b_int8_convrot.safetensors` kept as
-  a VRAM-relief fallback), `vae/qwen_image_2.1_vae_bf16.safetensors`. In the UI, pick the bf16
-  files in the template's model dropdowns.
+#### Qwen-Image 2.1 (formerly the `comfyui-qwen` instance)
+Qwen-Image 2.1 (generate + edit) runs on the main ComfyUI tree (v0.48.2) on both
+`comfyui-open` and `comfyui-secure`. The separate on-demand v0.37.2 instance
+(`comfyui-qwen`, :8190) existed only because the main tree used to be pinned at 0.30.1. It
+was retired on 2026-12-16 (ADR-0024 addendum). Its tree and venv are still on disk, unused.
+The Viggle turbo node (`custom_nodes/viggle_turbo.py`) and its two workflows were copied to
+the main tree. They load on the next ComfyUI restart and haven't been test-rendered there yet.
 
-One-time setup (owner sudo — agents cannot):
+To remove the old unit (owner sudo):
 ```bash
-# 0) as brad, no sudo: make the login dirs private BEFORE the first start.
-#    ComfyUI-Login would create them world-readable; its PASSWORD hash doubles
-#    as the API bearer token and its plugin dir holds the session-signing key
-#    (ADR-0013, 2026-10-15 addendum):
-install -d -m 0700 /srv/ai/comfyui-qwen/login
-chmod 700 /srv/ai/comfyui-qwen/custom_nodes_qwen/ComfyUI-Login
-#    and copy in the free_gpu hook (install-comfyui-instances.sh refreshes it later):
-install -m 0644 scripts/comfyui-free-gpu-node.py /srv/ai/comfyui-qwen/custom_nodes_qwen/free_gpu.py
-
-# 1) install the on-demand unit (NOT enabled at boot — start it from the dashboard):
-sudo cp scripts/comfyui-qwen.service /etc/systemd/system/
-sudo systemctl daemon-reload
-
-# 2) refresh the scoped sudoers so the dashboard/quiet-hours can start/stop it
-#    (adds the 3-unit vector + a single-unit comfyui-qwen line):
-sudo install -m 0440 -o root -g root \
-  scripts/server-status-comfyui.sudoers /etc/sudoers.d/server-status-comfyui
-sudo visudo -cf /etc/sudoers.d/server-status-comfyui        # syntax check
-
-# 3) pick up the new COMFYUI_URLS + QUIET_COMFYUI_UNITS (adds the :8190 row/button):
-sudo cp scripts/server-status.service /etc/systemd/system/
-sudo systemctl daemon-reload && sudo systemctl restart server-status
-
-# 4) start it (or use the dashboard ▶ Start button on the comfyui-qwen row):
-sudo systemctl start comfyui-qwen
+sudo systemctl disable --now comfyui-qwen
+sudo rm /etc/systemd/system/comfyui-qwen.service && sudo systemctl daemon-reload
 ```
-First run: open `http://<host>:8190/login` (plain HTTP, no TLS on this port), set a password, then load a
-**Qwen-Image 2.1** template (Templates → search "Qwen Image 2.1") and run a t2i / edit.
 
 #### On-demand creative-tool services (Fooocus / SwarmUI / InvokeAI)
 The optional image-gen tools each hold VRAM on a V100 while running and can OOM the
@@ -1772,15 +1730,15 @@ network only. Start/stop: `sudo systemctl start|stop comfyui`.
 
 **Auto-free the GPU (no manual step, keeps chat loaded).** A tiny ComfyUI server hook —
 `scripts/comfyui-free-gpu-node.py`, installed to `comfyui/custom_nodes/free_gpu.py` (shared by
-`comfyui-open`/`comfyui-secure`) and `comfyui-qwen/custom_nodes_qwen/free_gpu.py`; both copies are
-refreshed by `install-comfyui-instances.sh` and take effect on each instance's next start — adds an
+`comfyui-open`/`comfyui-secure`; refreshed by `install-comfyui-instances.sh`, takes effect on each
+instance's next start) — adds an
 aiohttp middleware that, on **POST `/prompt`** (i.e. when someone clicks **Queue**), frees the
-GPU that instance needs, then runs the generation. `comfyui-open` and `comfyui-qwen` are pinned to
+GPU that instance needs, then runs the generation. `comfyui-open` is pinned to
 **idx1 (the `coding` card)** and `comfyui-secure` to **idx2 (the `chat` card)**, so each instance's
 hook unloads **only** the model(s) squatting on its card via llama-swap's per-model endpoint
-(`POST /api/models/unload/<model>`). The idx1 instances keep `chat` (idx2) and `small` (idx0)
+(`POST /api/models/unload/<model>`). The idx1 instance keeps `chat` (idx2) and `small` (idx0)
 resident, so family chat stays responsive during image gen. Models to keep are set per unit by the
-`FREE_GPU_KEEP` env (code default `chat,small`; the idx1 units also keep `small-uncensored`). Everything else running (`coding`, or a split `big`) is evicted
+`FREE_GPU_KEEP` env (code default `chat,small`; the idx1 unit also keeps `small-uncensored`). Everything else running (`coding`, or a split `big`) is evicted
 and reloads on demand. It triggers **only on generate**, not on page loads. Configurable via
 `LLAMASWAP_URL` + `FREE_GPU_KEEP` env in the unit. Verified: with `coding` resident
 (idx1 = 32.1 GB), a queued run auto-unloaded **only** `coding` (chat/small untouched) — log shows
@@ -1791,7 +1749,7 @@ would keep the card occupied and block the LLM from reloading. The same hook run
 task that, after `FREE_GPU_IDLE_SECS` (default 300s) with no generation, unloads ComfyUI's models
 (`comfy.model_management.unload_all_models()` + `soft_empty_cache(force=True)`) to release the
 card, then warms `FREE_GPU_RESTORE` back via llama-swap: `coding` for `comfyui-open`, `chat` for
-`comfyui-secure`, nothing for `comfyui-qwen` (empty). That returns the box to its daily resident
+`comfyui-secure`. That returns the box to its daily resident
 state (coding + chat + small) with no manual step. Runs at most once per idle period; set
 `FREE_GPU_IDLE_SECS=0` to disable.
 
@@ -1809,24 +1767,11 @@ No answer within 30 s means the load goes ahead anyway; that happens while a Com
 the old hook. Logs: `[gpu-preflight] …` in `journalctl -u llama-swap`, and
 `free_gpu: released the card for <model> on llama-swap's request` in the ComfyUI unit's journal.
 
-**Shared idx1 (`FREE_GPU_YIELD_TO`, audit C8).** `comfyui-qwen` (on-demand, ~29 GB per render)
-shares idx1 with the always-on `comfyui-open`. Before this fix, `comfyui-open`'s watchdog could warm
-`coding` (~30 GB) back mid-render and OOM the Qwen job. `comfyui-open` therefore sets
-`FREE_GPU_YIELD_TO=comfyui-qwen.service`. Every 30 s check runs `systemctl is-active` on that unit.
-While the unit is in any state other than `inactive`/`failed`, `comfyui-open` still releases its own
-cached models when idle, but doesn't warm `coding`. If the state can't be read, the hook treats
-the unit as running and doesn't warm. A unit systemd doesn't know reads as `inactive`, so at
-startup the hook warns about any misspelt `FREE_GPU_YIELD_TO` unit. Once the unit stops,
-`comfyui-open` warms `coding` back within one check, as soon as it has itself been idle for
-`FREE_GPU_IDLE_SECS`. It does this even if `comfyui-open` rendered nothing meanwhile, because Qwen
-renders evicted `coding`. Journal lines:
-`idle watchdog running (... yield_to=['comfyui-qwen.service'])` at start, then
-`comfyui-qwen.service is active; won't warm ['coding'] back meanwhile` and later
-`comfyui-qwen.service no longer running; idle restore resumes` + `warmed coding back onto its card`.
-This only coordinates the warm-up. Rendering on both idx1 instances at once can still OOM. The
-status service's warm-ups don't check for `comfyui-qwen` either: at the end of the quiet-hours
-window, and on every `server-status` start outside the window. Don't restart `server-status`
-during a Qwen render.
+**Shared card (`FREE_GPU_YIELD_TO`, audit C8).** If another unit ever renders on the same card,
+list it in `FREE_GPU_YIELD_TO`. The hook checks it every 30 s with `systemctl is-active`, and while
+that unit runs it still releases its own cached models but doesn't warm `FREE_GPU_RESTORE` back
+(fails closed). `comfyui-open` set it for the on-demand `comfyui-qwen` instance, which was retired on
+2026-12-16. Nothing sets it today.
 
 **Installing missing models/nodes (ComfyUI-Manager).** ComfyUI-Manager is installed into
 `comfyui/custom_nodes/comfyui-manager` (the install script clones it + installs its deps into the
@@ -2239,7 +2184,7 @@ What it enforces:
 
 | Source | Allowed |
 | --- | --- |
-| Docker containers (`172.16.0.0/12`) → host | **only** TCP `4000` LiteLLM, `8188` ComfyUI open, `9000`/`9001` MCP bridges, `9095` status JSON, `9120` mode MCP, `9130` browser-fetch MCP. Everything else is **rejected** ("connection refused" right away), including SSH, Samba, `:9100`, `:8675`, `:8189`, `:8190`. |
+| Docker containers (`172.16.0.0/12`) → host | **only** TCP `4000` LiteLLM, `8188` ComfyUI open, `9000`/`9001` MCP bridges, `9002` ai-toolkit MCP (mcpo only), `9095` status JSON, `9120` mode MCP, `9130` browser-fetch MCP. Everything else is **rejected** ("connection refused" right away), including SSH, Samba, `:9100`, `:8675`, `:8189`. |
 | LAN (`192.168.4.0/22`, the ULA `/64`, link-local) | everything |
 | Tailnet (`tailscale0`, plus `41641/udp` for direct connections) | everything |
 | Anywhere else | SSH `22/tcp` only (anti-lockout) |

@@ -10,9 +10,8 @@ occupying the card ComfyUI needs, so the GPU is free. It only acts on the
 *generate* action — not on page loads — so simply opening the ComfyUI tab does
 NOT evict anything; the card is freed only when someone clicks "Queue".
 
-Each ComfyUI instance is pinned to one V100: comfyui-open and the on-demand
-comfyui-qwen to idx1 (the `coding` card), comfyui-secure to idx2 (the `chat`
-card). Models on the other cards never conflict, so we keep them loaded and
+Each ComfyUI instance is pinned to one V100: comfyui-open to idx1 (the `coding`
+card), comfyui-secure to idx2 (the `chat` card). Models on the other cards never conflict, so we keep them loaded and
 unload only this card's occupants via llama-swap's per-model unload endpoint
 (POST /api/models/unload/<model>). Anything not in FREE_GPU_KEEP is unloaded; the
 kept models stay responsive throughout image generation. Unloaded models reload
@@ -25,13 +24,10 @@ with no generation, it unloads ComfyUI's models + empties the CUDA cache to rele
 the card, then warms FREE_GPU_RESTORE (e.g. `coding`) back onto it so the box
 returns to its daily state (coding + chat + small) with no manual step.
 
-Shared card (audit C8): comfyui-open and comfyui-qwen both render on idx1. If one
-instance's idle timer warmed `coding` (~31 GB) while the other was rendering
-(~29 GB), one of them would run out of VRAM. So comfyui-qwen never warms anything
-(FREE_GPU_RESTORE is empty), and comfyui-open yields to it (FREE_GPU_YIELD_TO):
-while comfyui-qwen.service is running, comfyui-open still releases its own cached
-models after the idle window but does not warm `coding`. Once the unit stops,
-comfyui-open warms `coding` back (after its own idle window, never mid-render).
+Shared card (FREE_GPU_YIELD_TO, audit C8): if another unit renders on the same card,
+list it there. While it runs, this instance still releases its own cached models after
+the idle window but doesn't warm FREE_GPU_RESTORE back. It used to be set for the
+on-demand comfyui-qwen instance, retired 2026-12-16 (ADR-0024); nothing sets it today.
 
 Release on request (the other way round, before the idle window ends): llama-swap
 launches every model through scripts/gpu-preflight.py. If a ComfyUI instance still holds
@@ -373,7 +369,7 @@ def _lease_holder():
 
 
 async def _yield_blocker():
-    """Why we must not warm RESTORE_MODELS now: e.g. "comfyui-qwen.service is
+    """Why we must not warm RESTORE_MODELS now: e.g. "<FREE_GPU_YIELD_TO unit>.service is
     active", or None if no FREE_GPU_YIELD_TO unit is running.
 
     Fails closed: if systemctl can't be read, the card-mate counts as running.

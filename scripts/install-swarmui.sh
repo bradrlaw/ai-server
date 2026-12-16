@@ -24,7 +24,7 @@
 #   2. ComfyUI version. Latest ComfyUI master pulls `comfy-kitchen>=0.2.28`, whose
 #      `na3d` custom op uses `list[int]` typing that torch 2.6's infer_schema
 #      rejects (needs torch>=2.7; an sm_70 one exists -- e.g. 2.8+cu128, which
-#      comfyui-qwen runs -- but not the cu130 wheel SwarmUI's installer pulls).
+#      our main ComfyUI runs -- but not the cu130 wheel SwarmUI's installer pulls).
 #      We pin the backend ComfyUI to **v0.30.1** (the same tag our native ComfyUI
 #      runs, comfy-kitchen 0.2.26), which imports cleanly on torch 2.6, so the
 #      backend stays on the shared cu124 build. SwarmUI's backend AutoUpdate defaults to
