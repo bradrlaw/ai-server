@@ -73,6 +73,12 @@ Config via env (set in each comfyui-*.service unit):
   FREE_GPU_REQUEST_DIR  where gpu-preflight.py drops release requests
                       (default /srv/ai/var/free-gpu; empty disables). Needs a
                       pinned GPU (CUDA_VISIBLE_DEVICES).
+  GPU_LEASE_LIB       directory holding gpu_lease.py (default /srv/ai/scripts).
+
+GPU leases (ADR-0052): while scripts/gpu_lease.py has this card reserved (ai-toolkit
+training), POST /prompt gets HTTP 503 with the holder named, nothing is unloaded, and
+the idle watchdog doesn't warm FREE_GPU_RESTORE (gpu_lease warms it when the job ends).
+If gpu_lease can't be loaded, renders go ahead as before.
 """
 import asyncio
 import os
@@ -121,6 +127,8 @@ PINNED_GPU = _cvd if _cvd and _cvd.lstrip("-").isdigit() else None
 # on this card). Requests older than REQUEST_MAX_AGE are stale (the load gave up).
 REQUEST_DIR = os.environ.get("FREE_GPU_REQUEST_DIR", "/srv/ai/var/free-gpu")
 REQUEST_POLL = 0.5
+LEASE_LIB = os.environ.get("GPU_LEASE_LIB", "/srv/ai/scripts")
+_gpu_lease = None       # the gpu_lease module, loaded on first use (False: unavailable)
 REQUEST_MAX_AGE = 60
 
 # Watchdog state. Start "released, nothing owed" so a box that never generates
@@ -338,11 +346,41 @@ async def _systemctl_words(*args):
     return out.decode().split()
 
 
+def _lease_holder():
+    """describe() of the live gpu_lease on this card, or None (also when unreadable)."""
+    global _gpu_lease
+    if PINNED_GPU is None:
+        return None
+    if _gpu_lease is None:
+        try:
+            import importlib.util
+            spec = importlib.util.spec_from_file_location(
+                "aiserver_gpu_lease", os.path.join(LEASE_LIB, "gpu_lease.py"))
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            _gpu_lease = mod
+        except Exception as e:
+            log.warning("free_gpu: gpu_lease unavailable (%s); GPU leases are ignored", e)
+            _gpu_lease = False
+    if not _gpu_lease:
+        return None
+    try:
+        lease = _gpu_lease.active(PINNED_GPU)
+    except Exception as e:
+        log.warning("free_gpu: couldn't read the GPU lease (%s)", e)
+        return None
+    return _gpu_lease.describe(lease) if lease else None
+
+
 async def _yield_blocker():
     """Why we must not warm RESTORE_MODELS now: e.g. "comfyui-qwen.service is
     active", or None if no FREE_GPU_YIELD_TO unit is running.
 
-    Fails closed: if systemctl can't be read, the card-mate counts as running."""
+    Fails closed: if systemctl can't be read, the card-mate counts as running.
+    A GPU lease on the card blocks too."""
+    holder = _lease_holder()
+    if holder:
+        return f"GPU {PINNED_GPU} is reserved for {holder}"
     if not YIELD_UNITS:
         return None
     units = ",".join(YIELD_UNITS)
@@ -402,7 +440,7 @@ async def _watchdog_tick():
         if blocker:
             log.info("free_gpu: %s; won't warm %s back meanwhile", blocker, RESTORE_MODELS or "anything")
         else:
-            log.info("free_gpu: %s no longer running; idle restore resumes", ",".join(YIELD_UNITS))
+            log.info("free_gpu: no longer held back (was: %s); idle restore resumes", _yield_state)
         _yield_state = blocker
     if blocker and RESTORE_MODELS:
         # The card-mate evicts RESTORE_MODELS when it renders, so owe a warm-up for
@@ -523,6 +561,14 @@ def _install_middleware():
         global _inflight_posts
         if not (request.method == "POST" and request.path in TRIGGER_PATHS):
             return await handler(request)
+        holder = _lease_holder()
+        if holder:
+            msg = (f"GPU {PINNED_GPU} is reserved for {holder}; image generation on this "
+                   "ComfyUI is paused until that job ends.")
+            log.info("free_gpu: refused a render: %s", msg)
+            return web.json_response({"error": {"type": "gpu_reserved", "message": msg,
+                                                "details": msg, "extra_info": {}},
+                                      "node_errors": {}}, status=503)
         # Until the handler has queued the prompt, the release-request loop must see
         # this render as in progress (the queue is still empty while we free the card).
         _inflight_posts += 1

@@ -702,6 +702,18 @@ def preflight_checks(labels, port):
                 problems.append(f"{label} strata pack incomplete ({need})")
     if port_in_use(port):
         problems.append(f"port {port} already in use")
+    # Both V100s: a training job holding one (GPU lease, ADR-0052) would OOM Strata.
+    try:
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+        import gpu_lease
+        for gpu in ("1", "2"):
+            lease = gpu_lease.active(gpu)
+            if lease:
+                problems.append(f"GPU {gpu} is reserved for {gpu_lease.describe(lease)}")
+    except ImportError:
+        problems.append("can't import scripts/gpu_lease.py to check GPU leases")
+    finally:
+        sys.path.pop(0)
     if not shutil.which("copilot"):
         problems.append("copilot CLI not on PATH")
     for line in open("/proc/meminfo"):
