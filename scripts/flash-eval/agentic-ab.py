@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Agentic A/B eval of two Flash-Next quants (or any two OpenAI-compatible endpoints) through
+"""Agentic A/B/C eval of Flash-Next quants (or any OpenAI-compatible endpoints) through
 the Copilot CLI, the harness the owner actually uses. Tasks live in evals/pantrypal-agentic/.
 
 Subcommands
-  run     run the tasks against one endpoint (label = q4 | q8 | anything) and grade them
+  run     run the tasks against one endpoint (label = q4 | q6 | q8 | anything) and grade them
   grade   re-grade finished runs (hidden Playwright tests + doc checks)
-  judge   blind pairwise judging of two labels by a GitHub-hosted model via Copilot CLI
+  judge   blind pairwise judging of label pairs by a GitHub-hosted model via Copilot CLI
   report  write RESULTS.md (objective scores, speed, tokens, judge verdicts)
   window  the unattended GPU window: guard llama-swap off the V100s, serve each quant with
           Strata on a private port, `run` it, stop it, restore daily, then judge + report
@@ -13,7 +13,7 @@ Subcommands
 Everything is written under --out (default /srv/ai/var/flash-q8-ab). Agent work dirs live in
 /tmp so the agent can't wander into /srv/ai and see the hidden tests.
 """
-import argparse, datetime as dt, glob, json, os, re, shutil, signal, socket, subprocess, sys, threading, time
+import argparse, datetime as dt, glob, itertools, json, os, re, shutil, signal, socket, subprocess, sys, threading, time
 import urllib.request
 from zoneinfo import ZoneInfo
 
@@ -331,13 +331,31 @@ def run_judge(pdir, task, model, timeout, home):
         return None
 
 
+def labels_present(out):
+    """Labels with at least one finished run, q4/q6/q8 first in that order."""
+    have = {os.path.basename(os.path.dirname(os.path.dirname(f)))
+            for f in glob.glob(f"{out}/runs/*/*-r*/done.json")}
+    return [l for l in LABEL_ORDER if l in have] + sorted(have - set(LABEL_ORDER))
+
+
+def judge_pairs(a):
+    if a.pairs:
+        return [tuple(p.split(":")) for p in a.pairs.split(",")]
+    return list(itertools.combinations(labels_present(a.out), 2))
+
+
 def cmd_judge(a):
-    jdir = f"{a.out}/judge"
+    for x, y in judge_pairs(a):
+        judge_pair(a, x, y)
+
+
+def judge_pair(a, la, lb):
+    jdir = f"{a.out}/judge/{la}-vs-{lb}"
     os.makedirs(jdir, exist_ok=True)
     pairs = []
-    for d in sorted(glob.glob(f"{a.out}/runs/{a.a}/*-r*")):
+    for d in sorted(glob.glob(f"{a.out}/runs/{la}/*-r*")):
         name = os.path.basename(d)
-        if os.path.exists(f"{a.out}/runs/{a.b}/{name}/done.json") and os.path.exists(f"{d}/done.json"):
+        if os.path.exists(f"{a.out}/runs/{lb}/{name}/done.json") and os.path.exists(f"{d}/done.json"):
             pairs.append(name)
     for name in pairs:
         task = name.split("-")[0]
@@ -349,11 +367,11 @@ def cmd_judge(a):
                 prev = json.load(open(res_path))
             except (OSError, ValueError):
                 prev = {}
-            if prev.get("labels") == [a.a, a.b] and prev.get("judge_model") == a.judge_model:
-                log("judge skip", name)
+            if prev.get("labels") == [la, lb] and prev.get("judge_model") == a.judge_model:
+                log("judge skip", la, lb, name)
                 continue
         verdicts = []
-        for order in ((a.a, a.b), (a.b, a.a)):
+        for order in ((la, lb), (lb, la)):
             pdir = f"{jdir}/{name}-{order[0]}-first"
             shutil.rmtree(pdir, ignore_errors=True)
             os.makedirs(f"{pdir}/context")
@@ -371,10 +389,10 @@ def cmd_judge(a):
         labels = [x["winner_label"] for x in verdicts]
         final = labels[0] if labels[0] == labels[1] and labels[0] else "tie/inconsistent"
         with open(res_path + ".tmp", "w") as f:
-            json.dump({"pair": name, "task": task, "labels": [a.a, a.b], "judge_model": a.judge_model,
+            json.dump({"pair": name, "task": task, "labels": [la, lb], "judge_model": a.judge_model,
                        "verdicts": verdicts, "final": final}, f, indent=1)
         os.replace(res_path + ".tmp", res_path)
-        log("judge", name, "FINAL", final)
+        log("judge", la, "vs", lb, name, "FINAL", final)
 
 
 # ------------------------------------------------------------------ report
@@ -415,7 +433,7 @@ def _flat(d, p=""):
 
 
 def cmd_report(a):
-    labels = a.labels.split(",")
+    labels = a.labels.split(",") if a.labels else labels_present(a.out)
     data = {l: load_runs(a.out, l) for l in labels}
     L = [f"# PantryPal agentic A/B: {' vs '.join(labels)}", "",
          f"Generated {time.strftime('%F %TZ', time.gmtime())} from {a.out}. Harness: Copilot CLI "
@@ -461,43 +479,60 @@ def cmd_report(a):
             rate = u["outputTokens"] / u["api_s"] if u["api_s"] else 0
             L.append(f'| {l} | {n} | {u["requests"]} | {u["inputTokens"]} | {u["cacheReadTokens"]} | '
                      f'{u["outputTokens"]} | {u["api_s"] / 60:.1f} min | {tc} | {rate:.1f} |')
-    jf = sorted(glob.glob(f"{a.out}/judge/*.json"))
-    if jf:
-        L += ["", "## Blind pairwise judge (both orders; a win needs both orders to agree)", "",
-              "| pair | order 1 | order 2 | final |", "|---|---|---|---|"]
-        wins = {}
+    for x, y in itertools.combinations(labels, 2):
+        jf = sorted(glob.glob(f"{a.out}/judge/{x}-vs-{y}/*.json"))
+        rows, wins, models = [], {}, set()
         for f in jf:
             try:
                 j = json.load(open(f))
             except (OSError, ValueError):
                 continue
             v = j["verdicts"]
-            L.append(f'| {j["pair"]} | {v[0]["winner_label"]} | {v[1]["winner_label"]} | **{j["final"]}** |')
+            rows.append(f'| {j["pair"]} | {v[0]["winner_label"]} | {v[1]["winner_label"]} | **{j["final"]}** |')
             wins[j["final"]] = wins.get(j["final"], 0) + 1
-        L += ["", "Final tally: " + ", ".join(f"{k} {v}" for k, v in sorted(wins.items())),
-              f"Judge model: {json.load(open(jf[0]))['judge_model']}"]
+            models.add(j["judge_model"])
+        if rows:
+            L += ["", f"## Blind pairwise judge: {x} vs {y} (both orders; a win needs both to agree)", "",
+                  "| run | order 1 | order 2 | final |", "|---|---|---|---|"] + rows
+            L += ["", "Tally: " + ", ".join(f"{k} {v}" for k, v in sorted(wins.items())),
+                  f"Judge model: {', '.join(sorted(models))}"]
     open(f"{a.out}/RESULTS.md", "w").write("\n".join(L) + "\n")
     print("\n".join(L))
 
 
 # ------------------------------------------------------------------ window
-Q8_SHARDS = {1: 10946624, 2: 682434912, 3: 54400261312, 4: 49446841216, 5: 49668930400, 6: 34015618784}
 FLASH = f"{AI}/models/qwen3.8-flash-next"
+# label -> unsloth dir, shard sizes (bytes), Strata pack, --resident-budget-gib (None = default arena).
+# The Q4 sizes are our 2026-10-23 download (production `flash`), not the 2026-11-04 re-upload.
+QUANTS = {
+    "q4": ("UD-Q4_K_XL", {1: 10946624, 2: 49859583136, 3: 49376141504, 4: 12087983520}, "ud-q4_k_xl", None),
+    "q6": ("UD-Q6_K_XL", {1: 10946624, 2: 682434912, 3: 54400261312, 4: 49814108512, 5: 49419317344,
+                          6: 14838313984}, "ud-q6_k_xl", 80),
+    "q8": ("Q8_0", {1: 10946624, 2: 682434912, 3: 54400261312, 4: 49446841216, 5: 49668930400,
+                    6: 34015618784}, "q8_0", 80),
+}
+LABEL_ORDER = ["q4", "q6", "q8"]
+
+
+def shard(label, n):
+    d, sizes, _, _ = QUANTS[label]
+    return f"{FLASH}/unsloth/{d}/Qwen3.8-Flash-Next-{d}-{n:05d}-of-{len(sizes):05d}.gguf"
 
 
 def strata_config(label, port, conv_mib=None):
     """Production config/strata/flash.json, changed only where the quant needs it. Vision is
-    dropped for both (Copilot sends no images; saves RAM next to the Q8 budget arena)."""
+    dropped for all quants (Copilot sends no images; saves RAM next to the budget arena)."""
     c = json.load(open(f"{AI}/config/strata/flash.json"))
     a = c["args"]
     if "--vision" in a:
         a.remove("--vision")
     c.pop("vision", None)
-    if label == "q8":
-        a[a.index("--pack") + 1] = f"{FLASH}/strata/packs/q8_0"
-        a[a.index("--native") + 1] = f"{FLASH}/unsloth/Q8_0/Qwen3.8-Flash-Next-Q8_0-00001-of-00006.gguf"
-        a += ["--resident-budget-gib", "80"]  # Q8 experts don't fit the default RAM arena (ADR-0032)
-        c["tokenizer"] = f"{FLASH}/strata/packs/q8_0/tokenizer"
+    _, _, pack, budget = QUANTS[label]
+    a[a.index("--pack") + 1] = f"{FLASH}/strata/packs/{pack}"
+    a[a.index("--native") + 1] = shard(label, 1)
+    c["tokenizer"] = f"{FLASH}/strata/packs/{pack}/tokenizer"
+    if budget:
+        a += ["--resident-budget-gib", str(budget)]  # Q6/Q8 experts don't fit the default RAM arena (ADR-0032)
     if conv_mib:
         a[a.index("--conversation-cache-mib") + 1] = str(conv_mib)
     c["model_name"] = "flash"
@@ -653,21 +688,18 @@ def wait_until_et(hhmm):
 
 def preflight_checks(labels, port):
     problems = []
-    if "q8" in labels:
-        for n, size in Q8_SHARDS.items():
-            f = f"{FLASH}/unsloth/Q8_0/Qwen3.8-Flash-Next-Q8_0-{n:05d}-of-00006.gguf"
+    for label in labels:
+        if label not in QUANTS:
+            problems.append(f"unknown label {label!r} (known: {', '.join(QUANTS)})")
+            continue
+        _, sizes, pack, _ = QUANTS[label]
+        for n, size in sizes.items():
+            f = shard(label, n)
             if not os.path.exists(f) or os.path.getsize(f) != size:
-                problems.append(f"Q8 shard {n} missing or wrong size")
-        if not os.path.isdir(f"{FLASH}/strata/packs/q8_0"):
-            problems.append("Q8 strata pack missing")
-    q4dir = f"{FLASH}/unsloth/UD-Q4_K_XL"
-    if "q4" in labels:
-        for n in range(1, 5):
-            if not os.path.exists(f"{q4dir}/Qwen3.8-Flash-Next-UD-Q4_K_XL-{n:05d}-of-00004.gguf"):
-                problems.append(f"Q4 shard {n} missing")
-    for label, pack in (("q4", "ud-q4_k_xl"), ("q8", "q8_0")):
-        if label in labels and not os.path.isdir(f"{FLASH}/strata/packs/{pack}/tokenizer"):
-            problems.append(f"{label} strata pack/tokenizer missing")
+                problems.append(f"{label} shard {n} missing or wrong size")
+        for need in ("index.txt", "dense.bin", "tokenizer/tokenizer.json"):
+            if not os.path.exists(f"{FLASH}/strata/packs/{pack}/{need}"):
+                problems.append(f"{label} strata pack incomplete ({need})")
     if port_in_use(port):
         problems.append(f"port {port} already in use")
     if not shutil.which("copilot"):
@@ -780,16 +812,18 @@ def cmd_window(a):
             log("xid count error", e)
     if stuck:
         log("window aborted:", stuck)
-        cmd_report(argparse.Namespace(out=a.out, labels=",".join(labels)))
+        cmd_report(argparse.Namespace(out=a.out, labels=None))
         sys.exit(f"window aborted: {stuck}")
-    if not a.no_judge and len(labels) == 2:
-        ja = argparse.Namespace(out=a.out, a=labels[0], b=labels[1], judge_model=a.judge_model,
+    # Judge every pair of labels that has runs, including ones from earlier windows (results are
+    # cached per pair, so a second night only judges the new pairs).
+    if not a.no_judge:
+        ja = argparse.Namespace(out=a.out, pairs=None, judge_model=a.judge_model,
                                 timeout=1800, tasks=None, force=False, judge_home=None)
         try:
             cmd_judge(ja)
         except Exception as e:
             log("judge failed", e)
-    cmd_report(argparse.Namespace(out=a.out, labels=",".join(labels)))
+    cmd_report(argparse.Namespace(out=a.out, labels=None))
 
 
 def main():
@@ -813,17 +847,16 @@ def main():
     run_args(r)
     sp.add_parser("grade")
     j = sp.add_parser("judge")
-    j.add_argument("--a", default="q4")
-    j.add_argument("--b", default="q8")
+    j.add_argument("--pairs", default=None, help="e.g. q4:q6,q6:q8 (default: every pair of labels with runs)")
     j.add_argument("--judge-model", default="claude-opus-5.5")
     j.add_argument("--judge-home", default=None, help="COPILOT_HOME for the judge (default: yours)")
     j.add_argument("--tasks", default=None)
     j.add_argument("--timeout", type=int, default=1800)
     j.add_argument("--force", action="store_true")
     rp = sp.add_parser("report")
-    rp.add_argument("--labels", default="q4,q8")
+    rp.add_argument("--labels", default=None, help="default: every label with runs")
     w = sp.add_parser("window")
-    w.add_argument("--order", default="q8,q4", help="slow Q8 first so it lands inside quiet hours")
+    w.add_argument("--order", default="q8,q6,q4", help="slowest first so it lands inside quiet hours")
     w.add_argument("--port", type=int, default=8095)
     w.add_argument("--not-before", default=None, help="HH:MM America/New_York to start (e.g. 02:00)")
     w.add_argument("--judge-model", default="claude-opus-5.5")
