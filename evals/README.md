@@ -42,6 +42,11 @@ Conventions:
 - **`summary.html` is generated, never hand-edited.** `eval-run.py` refreshes it after every
   run; rebuild it from scratch anytime with `scripts/eval-summary.py --test <name>`.
 
+**Exception: `pantrypal-agentic/`** is a multi-session *agentic* eval (Copilot CLI driving
+the model in a git repo, graded by hidden Playwright tests, doc checks and a blind judge). It
+has its own layout, runner (`scripts/flash-eval/agentic-ab.py`) and README, and keeps its run
+outputs under `/srv/ai/var/`, not in `outputs/`.
+
 ## Running a test
 
 The runner sends `prompt.txt` to an OpenAI-compatible endpoint, extracts the primary code

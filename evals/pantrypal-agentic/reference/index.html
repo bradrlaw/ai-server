@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PantryPal</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <h1>PantryPal</h1>
+    <p class="tag">Know what you have. Waste less.</p>
+  </header>
+  <main>
+    <section aria-labelledby="add-h" class="card">
+      <h2 id="add-h">Add an item</h2>
+      <form id="add-form" novalidate>
+        <label>Name <input data-testid="item-name" id="item-name" autocomplete="off"></label>
+        <div class="row">
+          <label>Quantity <input data-testid="item-qty" id="item-qty" type="number" min="1" step="1" value="1"></label>
+          <label>Category
+            <select data-testid="item-category" id="item-category">
+              <option>Produce</option><option>Dairy</option><option>Meat</option><option>Grains</option>
+              <option>Canned</option><option>Snacks</option><option selected>Other</option>
+            </select>
+          </label>
+        </div>
+        <label>Expiry date <input data-testid="item-expiry" id="item-expiry" type="date"></label>
+        <p data-testid="form-error" id="form-error" class="error" role="alert" hidden></p>
+        <button data-testid="add-item" type="submit">Add item</button>
+      </form>
+    </section>
+
+    <section aria-labelledby="pantry-h" class="card">
+      <h2 id="pantry-h">Pantry <span data-testid="pantry-count" id="pantry-count" class="count"></span></h2>
+      <div class="row filters">
+        <label>Search <input data-testid="search" id="search" type="search" autocomplete="off"></label>
+        <label>Category
+          <select data-testid="category-filter" id="category-filter">
+            <option>All</option><option>Produce</option><option>Dairy</option><option>Meat</option>
+            <option>Grains</option><option>Canned</option><option>Snacks</option><option>Other</option>
+          </select>
+        </label>
+      </div>
+      <p data-testid="empty-state" id="empty-state" class="empty">Your pantry is empty. Add your first item above.</p>
+      <ul data-testid="pantry-list" id="pantry-list" class="list"></ul>
+    </section>
+
+    <section aria-labelledby="shop-h" class="card">
+      <h2 id="shop-h">Shopping list</h2>
+      <form id="shop-form" class="row" novalidate>
+        <label class="grow">Item <input data-testid="shopping-input" id="shopping-input" autocomplete="off"></label>
+        <button data-testid="add-shopping" type="submit">Add</button>
+      </form>
+      <ul data-testid="shopping-list" id="shopping-list" class="list"></ul>
+      <button data-testid="clear-checked" id="clear-checked" type="button" class="secondary">Clear checked</button>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
