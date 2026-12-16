@@ -77,12 +77,42 @@ cu124** instead and reconcile the torch-version-locked deps to that line:
 | Upstream pin | Installed here | Why |
 |---|---|---|
 | `torch 2.13.0+cu130` (via manager) | `torch 2.6.0+cu124` | cu130 has no sm_70 kernels; 2.6.0+cu124 does |
-| `torchcodec==0.9.1` | `torchcodec==0.3.0` | 0.3.0 is the torch-2.6 release |
+| `torchcodec==0.15.0` | `torchcodec==0.3.0` | 0.3.0 is the torch-2.6 release |
 | `torchao==0.10.0` | `torchao==0.9.0` | 0.9.0 matches the torch-2.6 line |
 | `transformers 5.5.3`, `diffusers`@git | kept | import & run fine on torch 2.6 |
 
 A constraints file hard-pins the torch trio during `pip install` so no transitive
 dep silently pulls a newer (sm_70-less) torch back in.
+
+**Source patch for torch 2.6.** Upstream's `torch.library.custom_op` kernels annotate
+returns as `-> list[torch.Tensor]`, which torch 2.6 rejects at import ("infer_schema:
+Return has unsupported type"). One of them is in `toolkit/util/convrot_quant.py`, so the
+whole `extensions_built_in.diffusion_models` package (Qwen-Image, FLUX.2, Wan, …) failed
+to import, even on the v0.12.8 install. The installer runs
+[`scripts/patch-ai-toolkit-torch26.py`](../scripts/patch-ai-toolkit-torch26.py), which
+rewrites only those signatures to `typing.List[...]` (5 lines at v0.14.3). After that,
+all 360 `toolkit`/`jobs`/`extensions_built_in` modules import.
+
+**Version.** The installer checks out `AITK_REF`, a commit staged here first
+(currently `012d09f68`, v0.14.3; previous `f4e9130`, v0.12.8). Upstream moves fast, so
+don't `git pull` the live tree. Upgrade like llama.cpp:
+
+1. Stage it in a separate clone. Point the clone's venv at ours, give it a copy of the
+   DB made with `sqlite3 aitk_db.db ".backup …"` (not `cp`, because the data is in the
+   WAL), and run the installer against it:
+   `AITK_REF=<commit> AITK_REPO=/srv/ai/src/ai-toolkit-next scripts/install-ai-toolkit.sh`
+2. Smoke-test it on another port: `node dist/cron/fileServer.js start --port 8676`.
+3. Bump `AITK_REF` in the script.
+4. Upgrade the live tree:
+
+```bash
+sudo systemctl stop ai-toolkit-ui && /srv/ai/scripts/install-ai-toolkit.sh \
+  && sudo systemctl start ai-toolkit-ui
+```
+
+The installer refuses to run while the service is up, because the build rewrites
+`ui/.next` under it. It backs the DB up to `aitk_db.db.bak-<commit>-<time>` (mode 600).
+To roll back, run the same command with `AITK_REF=f4e9130`.
 
 **Install (reproducible).** Everything above is codified in
 [`scripts/install-ai-toolkit.sh`](../scripts/install-ai-toolkit.sh):
@@ -117,13 +147,17 @@ sudo systemctl enable --now ai-toolkit-ui
 The UI is then at `http://<server>:8675`. It appears on the
 [status page](server-setup.md) Services panel ("AI Toolkit").
 
-**Auth.** The UI leaves pages open but 401s the `/api/*` routes when
-`AI_TOOLKIT_AUTH` is set. To require a token (recommended if reachable beyond
-loopback/Tailscale), create `/srv/ai/ai-toolkit/ui.env`:
+**Auth (on by default since 2026-12-16).** `:8675` is reachable from the LAN and the
+tailnet, and without auth anyone there can read the HF token from `GET /api/settings`.
+When `AI_TOOLKIT_AUTH` is set, the UI asks for the token once per browser and 401s the
+`/api/*` routes without it. Since v0.14 it also protects image and file reads with a
+rolling read key. The installer creates `/srv/ai/ai-toolkit/ui.env` (mode 600) with a
+random token if none is set. Read the token there. Clients send it as
+`Authorization: Bearer <token>`.
 
 ```ini
-AI_TOOLKIT_AUTH=some-long-random-token
-HF_TOKEN=hf_xxx   # optional, for gated models like FLUX.1-dev
+AI_TOOLKIT_AUTH=<generated>
+HF_TOKEN=hf_xxx   # optional, for gated models like FLUX.1-dev (or set it in the UI)
 ```
 
 **GPU / device.** The service sets `CUDA_DEVICE_ORDER=PCI_BUS_ID`, so a job's
