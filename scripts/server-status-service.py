@@ -239,15 +239,17 @@ COMFYUI_UNIT_BY_LABEL = {
 # default and set per run.
 COMFYUI_FP16_DIR = os.environ.get("COMFYUI_FP16_DIR", "/run/comfyui-fp16")
 COMFYUI_FP16_ARG = "--fp16-unet"
-# Optional creative-tool services (Fooocus/SwarmUI/InvokeAI) that are managed
-# on-demand: they are NOT enabled at boot (default off) and are started/stopped
-# from the dashboard via per-service buttons. Each holds VRAM on the V100s while
-# up, so quiet hours stops any that are running (see QUIET_STOP_MANAGED). Format:
+# Services with dashboard Start/Stop buttons. The creative tools (Fooocus/SwarmUI/
+# InvokeAI) are NOT enabled at boot and are started/stopped from those buttons. Each
+# holds VRAM on the V100s while up, so quiet hours stops any that are running (see
+# QUIET_STOP_MANAGED). AI Toolkit (ai-toolkit-ui) is always on and holds no GPU while
+# idle: each training job reserves its card itself (GPU lease, ADR-0052), so it is
+# kept through quiet hours (QUIET_KEEP_MANAGED). Format:
 # "Display Name=unit,Display Name=unit"; the display name must match the SERVICES
 # entry so the dashboard can attach the button to the right row.
 MANAGED_SERVICES = []  # list of (display_name, systemd_unit), order preserved
 for _item in os.environ.get(
-    "MANAGED_SERVICES", "Fooocus=fooocus,SwarmUI=swarmui,InvokeAI=invokeai"
+    "MANAGED_SERVICES", "AI Toolkit=ai-toolkit-ui,Fooocus=fooocus,SwarmUI=swarmui,InvokeAI=invokeai"
 ).split(","):
     _item = _item.strip()
     if not _item or "=" not in _item:
@@ -264,6 +266,27 @@ QUIET_STOP_MANAGED = os.environ.get("QUIET_STOP_MANAGED", "true").lower() in (
     "true",
     "yes",
 )
+# Managed units quiet hours leaves running (a night-long training job must survive).
+QUIET_KEEP_MANAGED = {
+    u.strip() for u in os.environ.get("QUIET_KEEP_MANAGED", "ai-toolkit-ui").split(",") if u.strip()
+}
+# --- ai-toolkit training GPU + GPU leases (ADR-0052) ---------------------------
+# ai-toolkit jobs run on the card picked here (scripts/ai-toolkit-sitecustomize reads
+# AITK_GPU_FILE when a job starts) and reserve it through scripts/gpu_lease.py for as
+# long as they run; the LLM on that card is unloaded meanwhile and warmed back after.
+AITK_SERVICE_NAME = os.environ.get("AITK_SERVICE_NAME", "AI Toolkit")
+AITK_GPU_FILE = os.environ.get("AITK_GPU_FILE", "/srv/ai/var/ai-toolkit/gpu")
+AITK_GPU_CHOICES = [g.strip() for g in os.environ.get("AITK_GPU_CHOICES", "1,2").split(",") if g.strip()]
+AITK_GPU_DEFAULT = os.environ.get("AITK_GPU_DEFAULT", "2")
+LEASE_SWEEP_INTERVAL = float(os.environ.get("LEASE_SWEEP_INTERVAL", "60"))
+try:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import gpu_lease
+except Exception as _exc:  # noqa: BLE001 - the dashboard must come up without it
+    print(f"[lease] gpu_lease unavailable ({_exc}); GPU leases not shown or swept")
+    gpu_lease = None
+finally:
+    sys.path.pop(0)
 # Command prefix used to control the ComfyUI units (needs a scoped sudoers rule).
 QUIET_SYSTEMCTL = os.environ.get("QUIET_SYSTEMCTL", "sudo systemctl").split()
 # Allow the dashboard to POST start/stop actions for the ComfyUI units (uses the
@@ -976,19 +999,75 @@ def collect_services() -> list:
                 f"ssh -N -L {lp}:127.0.0.1:{lp} {getpass.getuser()}@{host}"
             )
         unit = MANAGED_UNIT_BY_NAME.get(name)
-        out.append(
-            {
-                "name": name,
-                "up": code is not None,
-                "code": code,
-                "port": port,
-                "link": link,
-                "hint": hint,
-                "unit": unit,
-                "managed": unit is not None,
+        row = {
+            "name": name,
+            "up": code is not None,
+            "code": code,
+            "port": port,
+            "link": link,
+            "hint": hint,
+            "unit": unit,
+            "managed": unit is not None,
+        }
+        if name == AITK_SERVICE_NAME:
+            row["train_gpu"] = aitk_gpu()
+            row["train_gpu_choices"] = AITK_GPU_CHOICES
+            # The daily model(s) that go offline while training on each card.
+            row["train_gpu_llms"] = {
+                g: (gpu_lease.RESTORE.get(g, []) if gpu_lease else []) for g in AITK_GPU_CHOICES
             }
-        )
+        out.append(row)
     return out
+
+
+def aitk_gpu() -> str:
+    """The card ai-toolkit jobs will train on (AITK_GPU_FILE, else AITK_GPU_DEFAULT)."""
+    try:
+        with open(AITK_GPU_FILE) as f:
+            gpu = f.read().strip()
+    except OSError:
+        gpu = ""
+    return gpu or AITK_GPU_DEFAULT
+
+
+def collect_leases() -> list:
+    """Live GPU leases: [{gpu, owner, label, pid, since}] (stale ones are swept)."""
+    if gpu_lease is None:
+        return []
+    out = []
+    for gpu, lease in gpu_lease.all_leases().items():
+        if lease.get("live"):
+            out.append({k: lease.get(k) for k in ("gpu", "owner", "label", "pid", "since")})
+    return out
+
+
+def set_aitk_gpu(gpu: str) -> tuple[int, str]:
+    """Pick the card future ai-toolkit jobs train on. Refused while a job holds a card."""
+    if gpu not in AITK_GPU_CHOICES:
+        return 400, f"GPU {gpu!r} isn't a training choice ({', '.join(AITK_GPU_CHOICES)})"
+    held = [l for l in collect_leases() if l.get("owner") == "ai-toolkit"]
+    if held and str(held[0]["gpu"]) != gpu:
+        return 409, (f"an ai-toolkit job ({held[0].get('label')}) is training on GPU {held[0]['gpu']}; "
+                     "change the card once it has finished")
+    os.makedirs(os.path.dirname(AITK_GPU_FILE), exist_ok=True)
+    tmp = AITK_GPU_FILE + ".tmp"
+    with open(tmp, "w") as f:
+        f.write(gpu + "\n")
+    os.replace(tmp, AITK_GPU_FILE)
+    print(f"[lease] ai-toolkit training GPU set to {gpu}")
+    return 200, f"new ai-toolkit jobs will train on GPU {gpu}"
+
+
+def _lease_sweeper_loop():
+    """Drop leases whose holder died without the watcher noticing (e.g. the whole
+    ai-toolkit unit was stopped) and warm those cards' daily models back."""
+    while True:
+        try:
+            for gpu in gpu_lease.sweep():
+                print(f"[lease] swept a stale lease on GPU {gpu}")
+        except Exception as exc:  # noqa: BLE001 - never crash the service
+            print(f"[lease] sweep error: {exc}")
+        time.sleep(LEASE_SWEEP_INTERVAL)
 
 
 _RUNNER_EVENT = re.compile(
@@ -1388,6 +1467,7 @@ def build_status() -> dict:
         "models": models,
         "comfyui": comfyui,
         "services": collect_services(),
+        "gpu_leases": collect_leases(),
         "runners": collect_runners(),
         "gpus": gpus,
         "fans": {k: fans[k] for k in ("state", "msg", "age")},
@@ -1415,6 +1495,7 @@ def build_status() -> dict:
         "actions": {
             "comfyui": STATUS_ACTIONS_ENABLED and bool(QUIET_COMFYUI_UNITS),
             "services": STATUS_ACTIONS_ENABLED and bool(MANAGED_SERVICES),
+            "aitk_gpu": STATUS_ACTIONS_ENABLED,
             "quiet": STATUS_ACTIONS_ENABLED and QUIET_HOURS_ENABLED,
             "mode": STATUS_ACTIONS_ENABLED,
             "gpu_power": GPU_POWER_ACTIONS_ENABLED,
@@ -1830,7 +1911,7 @@ def _unit_is_active(unit: str) -> bool:
 
 
 def _service_ctl(unit: str, action: str) -> tuple[bool, str]:
-    """Start/stop a single managed creative-tool unit (Fooocus/SwarmUI/InvokeAI)."""
+    """Start/stop a single managed unit (AI Toolkit, Fooocus, SwarmUI, InvokeAI)."""
     return _systemctl_units([unit], action)
 
 
@@ -1841,7 +1922,7 @@ def _stop_managed_services() -> None:
     if not QUIET_STOP_MANAGED:
         return
     for name, unit in MANAGED_SERVICES:
-        if not _unit_is_active(unit):
+        if unit in QUIET_KEEP_MANAGED or not _unit_is_active(unit):
             continue
         ok, detail = _service_ctl(unit, "stop")
         if ok:
@@ -2421,8 +2502,9 @@ async function switchMode(el){
   }catch(e){ toast('Mode switch error: '+esc(String(e)), true); }
   finally{ setTimeout(refresh, 800); }
 }
+let LAST_STATUS=null;
 async function refresh(){  try{
-    const r = await api('status.json'); const d = await r.json();
+    const r = await api('status.json'); const d = await r.json(); LAST_STATUS=d;
     document.getElementById('sub').textContent = d.summary + '  ·  updated ' + new Date(d.timestamp*1000).toLocaleTimeString();
     // models
     let m = d.models;
@@ -2518,7 +2600,9 @@ async function refresh(){  try{
           ? `<button class="act" onclick="serviceAction('${esc(s.name)}','stop')">⏹ Stop</button>`
           : `<button class="act" onclick="serviceAction('${esc(s.name)}','start')">▶ Start</button>`;
       }
-      return `<tr><td>${esc(s.name)}</td><td>${p}${code}</td><td>${linkHtml(s.link, s.port, s.hint)}</td><td>${act}</td></tr>`;
+      let extra = '';
+      if(s.train_gpu!=null){ act += aitkGpuControl(s, d); extra = aitkTrainingNote(d); }
+      return `<tr><td>${esc(s.name)}${extra}</td><td>${p}${code}</td><td>${linkHtml(s.link, s.port, s.hint)}</td><td>${act}</td></tr>`;
     });
     const comfyRows = comfy.map(c=>{
       let state;
@@ -2547,6 +2631,8 @@ async function refresh(){  try{
       return `<tr><td>ComfyUI <span class="sub">${esc(c.label)}</span></td><td>${state}</td><td>${linkHtml(null, c.port)}</td><td>${act}</td></tr>`;
     });
     const allRows = svcRows.concat(comfyRows);
+    // Don't rebuild the table under an open training-GPU dropdown.
+    if(!(document.activeElement && document.activeElement.id==='aitkgpu'))
     document.getElementById('services').innerHTML = allRows.length ?
       '<table><tr><th>Service</th><th>State</th><th>Link</th><th>Action</th></tr>' + allRows.join('') + '</table>'
       : pill('none');
@@ -2726,8 +2812,39 @@ function renderScout(secId, msgId, bodyId, sc, board){
 }
 function renderV100Scout(d){ renderScout('v100scoutsec','v100scoutmsg','v100scout',d.v100_scout,'v100-perf-scout'); }
 function renderModelScout(d){ renderScout('modelscoutsec','modelscoutmsg','modelscout',d.model_scout,'model-engine-scout'); }
+// AI Toolkit (ADR-0052): each job reserves the card picked here while it runs.
+function aitkJobs(d){ return (d.gpu_leases||[]).filter(l=>l.owner==='ai-toolkit'); }
+function aitkTrainingNote(d){
+  return aitkJobs(d).map(l=>` <span class="pill busy" title="the LLM on this card is offline until the job ends">`
+    +`training on idx${esc(String(l.gpu))}: ${esc(l.label||'job')}</span>`).join('');
+}
+function aitkGpuControl(s, d){
+  if(!(d.actions && d.actions.aitk_gpu)) return ` <span class="hsub">trains on idx${esc(s.train_gpu)}</span>`;
+  const busy = aitkJobs(d).length>0;
+  const llms = s.train_gpu_llms||{};
+  const opts = (s.train_gpu_choices||[]).map(g=>
+    `<option value="${esc(g)}"${g===s.train_gpu?' selected':''}>idx${esc(g)}</option>`).join('');
+  const off = (llms[s.train_gpu]||[]).join(', ');
+  const tt = busy ? 'a training job is running; change the card when it has finished'
+    : 'GPU that new ai-toolkit jobs train on; the LLM named next to it goes offline while a job runs';
+  return ` <label class="fp16lbl" title="${tt}">train on <select id="aitkgpu" class="plim" ${busy?'disabled':''}`
+    + ` style="width:auto" onchange="aitkGpu(this)">${opts}</select></label>`
+    + (off ? `<div class="hsub">jobs pause ${esc(off)}</div>` : '');
+}
+async function aitkGpu(el){
+  el.disabled=true;
+  try{
+    const r=await api('actions/aitk-gpu?gpu='+encodeURIComponent(el.value),{method:'POST'});
+    const d=await r.json();
+    toast(d.ok ? d.detail : ('Training GPU not changed: '+(d.detail||d.error||r.status)));
+  }catch(e){ toast('error: '+e); }
+  finally{ el.blur(); setTimeout(refresh, 300); }
+}
 async function serviceAction(name, action){
   const msg=document.getElementById('svcmsg');
+  const jobs = (name==='AI Toolkit' && action==='stop' && LAST_STATUS) ? aitkJobs(LAST_STATUS) : [];
+  if(jobs.length && !confirm('Stopping AI Toolkit kills the running training job ('
+      + jobs.map(l=>l.label||'job').join(', ') + '). Its card is released and its LLM warmed back. Stop anyway?')) return;
   document.querySelectorAll('#services button.act').forEach(b=>b.disabled=true);
   if(msg) msg.textContent = (action==='start'?'starting ':'stopping ')+name+'…';
   try{
@@ -3285,7 +3402,7 @@ class Handler(BaseHTTPRequestHandler):
             }).encode("utf-8")
             self._send(200 if ok else 400, body, "application/json")
         elif path == "/actions/service":
-            # Start/stop a managed creative-tool service (Fooocus/SwarmUI/InvokeAI).
+            # Start/stop a managed service (AI Toolkit, Fooocus, SwarmUI, InvokeAI).
             # Each unit has its own line in the server-status sudoers file.
             if not STATUS_ACTIONS_ENABLED or not MANAGED_SERVICES:
                 self._send(403, json.dumps(
@@ -3314,6 +3431,17 @@ class Handler(BaseHTTPRequestHandler):
                 "unit": unit, "detail": detail[:500],
             }).encode("utf-8")
             self._send(200 if ok else 500, body, "application/json")
+        elif path == "/actions/aitk-gpu":
+            if not STATUS_ACTIONS_ENABLED:
+                self._send(403, json.dumps(
+                    {"ok": False, "error": "actions disabled"}).encode("utf-8"), "application/json")
+                return
+            qs = urllib.parse.parse_qs(
+                self.path.split("?", 1)[1] if "?" in self.path else "")
+            code, detail = set_aitk_gpu(qs.get("gpu", [""])[0].strip())
+            _cache["at"] = 0.0
+            self._send(code, json.dumps({"ok": code == 200, "detail": detail}).encode("utf-8"),
+                       "application/json")
         elif path == "/actions/quiet":
             if not STATUS_ACTIONS_ENABLED or not QUIET_HOURS_ENABLED:
                 self._send(403, json.dumps(
@@ -3380,6 +3508,8 @@ def main():
         threading.Thread(target=_banner_loop, daemon=True).start()
     else:
         print("[banner] OWUI_API_KEY not set — OWUI banner push disabled")
+    if gpu_lease is not None:
+        threading.Thread(target=_lease_sweeper_loop, daemon=True).start()
     if SMALL_KEEPER_ENABLED:
         threading.Thread(target=_fast_keeper_loop, daemon=True).start()
     else:

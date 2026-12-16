@@ -8,6 +8,8 @@
 #   - the SECURE ComfyUI MCP bridge (:9001) answers localhost + mcpo (via the internal
 #     `mcp-secure` Docker network) but NOT other Docker networks or Tailscale/LAN
 #     sources (comfyui-mcp-secure.service IPAddressAllow/IPAddressDeny);
+#   - the ai-toolkit MCP bridge (:9002) answers localhost + mcpo the same way, and
+#     nothing else (ai-toolkit-mcp.service, ADR-0052);
 #   - only mcpo is attached to `mcp-secure`;
 #   - read-only tool calls still work end-to-end (aichat bridge + mcpo).
 #
@@ -16,7 +18,7 @@
 # that SOURCE address exactly as it would a real LAN/Tailscale/container client.
 # A truly remote check still needs another machine — the commands are printed last.
 #
-# Usage: scripts/verify-mcp-lockdown.sh [--section all|secure|aichat]
+# Usage: scripts/verify-mcp-lockdown.sh [--section all|secure|aichat|aitk]
 #        exit 0 = every check passed (SKIPs allowed), 1 = at least one FAIL.
 set -uo pipefail
 
@@ -27,10 +29,12 @@ case "${1:-}" in
   "") ;;
   *) echo "unknown arg: $1 (see --help)"; exit 2 ;;
 esac
-[[ $SECTION =~ ^(all|secure|aichat)$ ]] || { echo "bad --section: $SECTION"; exit 2; }
+[[ $SECTION =~ ^(all|secure|aichat|aitk)$ ]] || { echo "bad --section: $SECTION"; exit 2; }
 
 SECURE_UNIT=comfyui-mcp-secure
 AICHAT_UNIT=aichat-mcp-bridge
+AITK_UNIT=ai-toolkit-mcp
+AITK_PORT=9002
 SECURE_PORT=9001
 AICHAT_PORT=8808
 MCP_NET=mcp-secure
@@ -93,6 +97,37 @@ unit_check() { # unit — installed copy matches repo, unit active, filter confi
   else
     bad "$u: no IPAddressAllow/IPAddressDeny loaded (old unit? run daemon-reload + restart)"
   fi
+}
+
+# Every container but mcpo must fail to reach PORT, via the mcp-secure gateway IP and via
+# the host's gateway on the container's own network. Probes run in parallel (a blocked
+# probe costs a full timeout).
+containers_blocked() { # port mcp_gw
+  local port=$1 mcp_gw=$2 tmp c nets gw f name a b
+  tmp=$(mktemp -d)
+  for c in $(docker ps --format '{{.Names}}'); do
+    [[ $c == mcpo ]] && continue
+    nets=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$c")
+    [[ " $nets " == *" host "* ]] && { echo "$c host-network" > "$tmp/$c"; continue; }
+    gw=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.Gateway}} {{end}}' "$c" | awk '{print $1}')
+    ( echo "$c $(cprobe "$c" "http://$mcp_gw:$port/mcp" "$T_BLOCK") \
+            $(cprobe "$c" "http://${gw:-$mcp_gw}:$port/mcp" "$T_BLOCK") ${gw:-?}" > "$tmp/$c" ) &
+  done
+  wait
+  for f in "$tmp"/*; do
+    [[ -e $f ]] || continue
+    read -r name a b gw < "$f"
+    if [[ $a == host-network ]]; then
+      skip "$name uses the host network namespace (it IS localhost by design)"
+    elif [[ $a == n/a || $b == n/a ]]; then
+      skip "$name: no curl/python3 in the image to probe with"
+    elif [[ $a == 000 && $b == 000 ]]; then
+      ok "$name cannot reach :$port (via $mcp_gw and via its gateway $gw)"
+    else
+      bad "$name reached :$port (via $mcp_gw: $a, via $gw: $b)"
+    fi
+  done
+  rm -rf "$tmp"
 }
 
 LAN_IP=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')
@@ -216,33 +251,7 @@ if [[ $SECTION == all || $SECTION == secure ]]; then
       bad "mcpo container not running"
     fi
 
-    # Every other container must fail to reach the bridge, via the mcp-secure gateway
-    # IP and via the host's gateway on the container's own network. Probes run in
-    # parallel (a blocked probe costs a full timeout).
-    tmp=$(mktemp -d)
-    for c in $(docker ps --format '{{.Names}}'); do
-      [[ $c == mcpo ]] && continue
-      nets=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$c")
-      [[ " $nets " == *" host "* ]] && { echo "$c host-network" > "$tmp/$c"; continue; }
-      gw=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.Gateway}} {{end}}' "$c" | awk '{print $1}')
-      ( echo "$c $(cprobe "$c" "http://$mcp_gw:$SECURE_PORT/mcp" "$T_BLOCK") \
-              $(cprobe "$c" "http://${gw:-$mcp_gw}:$SECURE_PORT/mcp" "$T_BLOCK") ${gw:-?}" > "$tmp/$c" ) &
-    done
-    wait
-    for f in "$tmp"/*; do
-      [[ -e $f ]] || continue
-      read -r name a b gw < "$f"
-      if [[ $a == host-network ]]; then
-        skip "$name uses the host network namespace (it IS localhost by design)"
-      elif [[ $a == n/a || $b == n/a ]]; then
-        skip "$name: no curl/python3 in the image to probe with"
-      elif [[ $a == 000 && $b == 000 ]]; then
-        ok "$name cannot reach :$SECURE_PORT (via $mcp_gw and via its gateway $gw)"
-      else
-        bad "$name reached :$SECURE_PORT (via $mcp_gw: $a, via $gw: $b)"
-      fi
-    done
-    rm -rf "$tmp"
+    containers_blocked "$SECURE_PORT" "$mcp_gw"
   fi
 
   hdr "end-to-end via mcpo (read-only get_queue_status)"
@@ -267,12 +276,71 @@ if [[ $SECTION == all || $SECTION == secure ]]; then
   fi
 fi
 
+# --------------------------------------------------------------------------- aitk
+if [[ $SECTION == all || $SECTION == aitk ]]; then
+  hdr "ai-toolkit MCP bridge (:$AITK_PORT) — localhost + mcpo only"
+  unit_check "$AITK_UNIT"
+  wait_http "http://127.0.0.1:$AITK_PORT/mcp" 60 || true
+  c=$(code "http://127.0.0.1:$AITK_PORT/mcp" -m "$T_OK")
+  [[ $c != 000 ]] && ok "127.0.0.1:$AITK_PORT answers (HTTP $c; a bare GET is 406)" \
+                  || bad "127.0.0.1:$AITK_PORT not answering — is $AITK_UNIT up?"
+  ai_gw=$(docker network inspect ai -f '{{range .IPAM.Config}}{{.Gateway}}{{end}}' 2>/dev/null)
+  for src in ${LAN_IP:+"$LAN_IP:LAN"} ${ai_gw:+"$ai_gw:other-Docker-network"} ${TS_IP:+"$TS_IP:Tailscale"}; do
+    ip=${src%%:*} what=${src#*:}
+    c=$(code "http://127.0.0.1:$AITK_PORT/mcp" -m "$T_BLOCK" --interface "$ip")
+    [[ $c == 000 ]] && ok "source $ip ($what) -> :$AITK_PORT dropped (kernel filter)" \
+                    || bad "source $ip ($what) -> :$AITK_PORT answered HTTP $c (IP filter NOT active)"
+  done
+  if ! docker info >/dev/null 2>&1; then
+    skip "docker not usable by $(id -un) — container checks skipped"
+  else
+    mcp_gw=$(docker network inspect "$MCP_NET" -f '{{range .IPAM.Config}}{{.Gateway}}{{end}}' 2>/dev/null)
+    mcp_gw=${mcp_gw:-172.31.250.1}
+    subnet=$(docker network inspect "$MCP_NET" -f '{{range .IPAM.Config}}{{.Subnet}}{{end}}' 2>/dev/null)
+    allow=$(systemctl show -p IPAddressAllow --value "$AITK_UNIT" 2>/dev/null)
+    [[ -n $subnet && " $allow " == *" $subnet "* ]] && ok "'$MCP_NET' subnet $subnet is the one $AITK_UNIT allowlists" \
+                                                    || bad "'$MCP_NET' subnet '${subnet:-?}' not in $AITK_UNIT IPAddressAllow ($allow)"
+    if [[ $(docker inspect -f '{{.State.Running}}' mcpo 2>/dev/null) == true ]]; then
+      c=$(cprobe mcpo "http://$mcp_gw:$AITK_PORT/mcp" "$T_OK")
+      [[ $c != 000 && $c != n/a && $c != 421 ]] && ok "mcpo -> $mcp_gw:$AITK_PORT answers (HTTP $c)" \
+        || bad "mcpo -> $mcp_gw:$AITK_PORT gave $c (000 = firewall/IP filter, 421 = Host not in AI_TOOLKIT_MCP_ALLOWED_HOSTS)"
+      c=$(cprobe mcpo "http://host.docker.internal:$AITK_PORT/mcp" "$T_BLOCK")
+      [[ $c == 000 ]] && ok "mcpo -> host.docker.internal:$AITK_PORT blocked (only the mcp-secure path works)" \
+                      || bad "mcpo -> host.docker.internal:$AITK_PORT answered $c"
+    else
+      bad "mcpo container not running"
+    fi
+    containers_blocked "$AITK_PORT" "$mcp_gw"
+  fi
+
+  hdr "end-to-end via mcpo (read-only ai_toolkit_status)"
+  if [[ -r $ENV_FILE ]]; then
+    key=$(sed -n 's/^MCPO_API_KEY=//p' "$ENV_FILE" | tr -d "\"'" | head -1)
+    if [[ -z $key ]]; then
+      skip "MCPO_API_KEY not found in $ENV_FILE"
+    elif ! wait_http "http://127.0.0.1:8000/ai-toolkit/openapi.json" 120 200; then
+      bad "mcpo never exposed /ai-toolkit (entry missing from docker/mcpo/config.json, or upstream down at mcpo startup?)"
+    else
+      body=$(curl -s -m 30 -X POST http://127.0.0.1:8000/ai-toolkit/ai_toolkit_status \
+               -H "Authorization: Bearer $key" -H 'Content-Type: application/json' -d '{}' 2>/dev/null)
+      if [[ $body == *training_folder* && $body == *site_status* ]]; then
+        ok "mcpo /ai-toolkit/ai_toolkit_status answered (with site_status)"
+      else
+        bad "mcpo ai-toolkit tool call failed: ${body:0:160}"
+      fi
+    fi
+    unset key
+  else
+    skip "$ENV_FILE not readable by $(id -un) — mcpo end-to-end skipped"
+  fi
+fi
+
 echo
 echo "Result: $PASS passed, $FAIL failed, $SKIP skipped."
 if [[ $SECTION != aichat ]]; then
   echo "Off-host check (from another LAN/tailnet machine) — each must time out or be refused:"
   for ip in $LAN_IP $TS_IP; do
-    echo "  curl -m 5 http://$ip:$SECURE_PORT/mcp ; curl -m 5 http://$ip:$AICHAT_PORT/tools"
+    echo "  curl -m 5 http://$ip:$SECURE_PORT/mcp ; curl -m 5 http://$ip:$AITK_PORT/mcp ; curl -m 5 http://$ip:$AICHAT_PORT/tools"
   done
 fi
 (( FAIL == 0 ))

@@ -26,6 +26,10 @@ Read this first, then the detailed docs:
 - Remote: `github.com/bradrlaw/ai-server` (**public** — keep secrets, tailnet IPs and other host identifiers out of tracked files).
 
 ## Critical operational facts (avoid these traps)
+- **GPU leases (ADR-0052).** ai-toolkit training leases one V100 (picked on the status page) via
+  `scripts/gpu_lease.py`; while `var/gpu-lease/gpu<N>.json` is live, llama-swap preflight (exit 75) and
+  ComfyUI (503) refuse that card and its LLM is offline. Check `python3 scripts/gpu_lease.py status`
+  before GPU work. Agents train through the `ai-toolkit` MCP (`:9002`, mcpo-only).
 - **Agents cannot `sudo`.** Anything privileged (systemd install/restart, apt) must be
   handed to the user as a script/command they run. Non-privileged docker + llama-swap ops are fine.
 - **GPU ordering gotcha:** CUDA/llama.cpp/PyTorch order GPUs by *speed* by default
@@ -55,7 +59,7 @@ Read this first, then the detailed docs:
   EST/EDT (~4–5 h offset). Any wall-clock scheduling (cron, timers, the quiet-hours window) must
   be timezone-aware — e.g. quiet-hours reads `QUIET_TZ=America/New_York`, not the system clock.
 - **Host firewall (ufw, ADR-0028).** Containers can reach only host TCP
-  `4000,8188,9000,9001,9095,9120,9130`; every other host port is **rejected** for them. A new
+  `4000,8188,9000,9001,9002,9095,9120,9130`; every other host port is **rejected** for them. A new
   container→host dependency must be added to `DOCKER_HOST_PORTS` in `scripts/setup-firewall.sh`
   **and** `scripts/verify-firewall.sh`, then the owner re-runs `sudo scripts/setup-firewall.sh`.
   Containers reach each other by Docker DNS name (`http://mcpo:8000/...`), never via the host

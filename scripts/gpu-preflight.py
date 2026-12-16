@@ -24,6 +24,9 @@ requested inside that window used to crash on load (out of memory) and return HT
    nothing holds more than FREE_GPU_HOLD_MB. Past FREE_GPU_PREFLIGHT_SECS (an instance without
    the new hook still holding the card) -> exec anyway.
 
+Leases (ADR-0052): a card reserved by scripts/gpu_lease.py (ai-toolkit training) refuses every
+load at once: exit 75 naming the holder, before ComfyUI is asked anything.
+
 Fails open: any error in the checks just execs the command. exec keeps the PID, so llama-swap's
 stop signal still reaches the real server. No sudo, stdlib only.
 """
@@ -129,6 +132,20 @@ def preflight(gpus, label):
         time.sleep(0.2)
 
 
+def check_leases(gpus, label):
+    """sys.exit(EXIT_BUSY) if a live gpu_lease reserves any of the cards."""
+    if os.environ.get("GPU_LEASE_SKIP") == "1":  # gpu_lease.acquire asking ComfyUI to release
+        return
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import gpu_lease
+    for gpu in gpus:
+        lease = gpu_lease.active(gpu)
+        if lease:
+            log(f"GPU {gpu} is reserved for {gpu_lease.describe(lease)}; not loading {label}. "
+                "It comes back when that job ends.")
+            sys.exit(EXIT_BUSY)
+
+
 def main(argv):
     gpus = None
     if argv[:1] == ["--gpus"] and len(argv) > 1:
@@ -143,6 +160,7 @@ def main(argv):
         if "--model" in argv[:-1]:
             label = os.path.basename(argv[argv.index("--model") + 1])
         try:
+            check_leases(gpus, label)
             preflight(gpus, label)
         except SystemExit:
             raise

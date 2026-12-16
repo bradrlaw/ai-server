@@ -34,7 +34,7 @@ case "${1:-}" in
   *) echo "unknown arg: $1 (see --help)"; exit 2 ;;
 esac
 
-DOCKER_HOST_PORTS=${DOCKER_HOST_PORTS:-4000,8188,9000,9001,9095,9120,9130}
+DOCKER_HOST_PORTS=${DOCKER_HOST_PORTS:-4000,8188,9000,9001,9002,9095,9120,9130}
 DOCKER_NET=${DOCKER_NET:-172.16.0.0/12}
 AI_FW_SETUP=${AI_FW_SETUP:-0}
 TAG=ai-fw
@@ -204,6 +204,9 @@ declare -A WHO=(
 for p in ${DOCKER_HOST_PORTS//,/ }; do
   if [[ $p == 9001 ]]; then
     c=mcpo tgt="$SECURE_GW:9001" what="secure ComfyUI MCP bridge via mcp-secure"
+  elif [[ $p == 9002 ]]; then
+    # Same lockdown as 9001: the unit's IP filter admits only mcp-secure (ADR-0052).
+    c=mcpo tgt="$SECURE_GW:9002" what="ai-toolkit MCP bridge via mcp-secure"
   elif [[ -n ${WHO[$p]:-} ]]; then
     c=${WHO[$p]%%|*} tgt="$HOST_GW:$p" what=${WHO[$p]#*|}
   else
