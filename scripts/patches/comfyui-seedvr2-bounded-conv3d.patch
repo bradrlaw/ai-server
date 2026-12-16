@@ -1,0 +1,79 @@
+diff --git a/comfy/ldm/seedvr/vae.py b/comfy/ldm/seedvr/vae.py
+index 19465917..1cfcef58 100644
+--- a/comfy/ldm/seedvr/vae.py
++++ b/comfy/ldm/seedvr/vae.py
+@@ -54,6 +54,38 @@ import comfy_kitchen
+ 
+ _CL = torch.channels_last_3d
+ 
++# cuDNN (9.1, V100) leaves its fast kernels once a conv3d tensor passes 2**31 elements: 0.23 s at
++# 0.96x, minutes at 1.03x. Each call stays under this; the windows are exact (same output).
++_CONV_MAX_ELEMENTS = 2 ** 30
++
++
++def _bounded_conv3d(x, weight, bias=None, stride=(1, 1, 1)):
++    """F.conv3d (no padding) run in output-frame windows, then output-row bands, so no input or
++    output view passes _CONV_MAX_ELEMENTS."""
++    n, c_in, t, h, w = x.shape
++    c_out, _, kt, kh, kw = weight.shape
++    st, sh, sw = stride
++    zt, zh, zw = (t - kt) // st + 1, (h - kh) // sh + 1, (w - kw) // sw + 1
++    out_frame = n * c_out * zh * zw
++    if x.numel() <= _CONV_MAX_ELEMENTS and zt * out_frame <= _CONV_MAX_ELEMENTS:
++        return F.conv3d(x, weight, bias, stride=stride)
++    out = torch.empty((n, c_out, zt, zh, zw), dtype=x.dtype, device=x.device,
++                      memory_format=_CL if x.is_contiguous(memory_format=_CL) else torch.contiguous_format)
++    in_frame = n * c_in * h * w
++    frames = max(1, min((_CONV_MAX_ELEMENTS // in_frame - kt) // st + 1, _CONV_MAX_ELEMENTS // out_frame))
++    for z0 in range(0, zt, frames):
++        z1 = min(zt, z0 + frames)
++        xt = x[:, :, z0 * st:(z1 - 1) * st + kt]
++        if xt.numel() <= _CONV_MAX_ELEMENTS and (z1 - z0) * out_frame <= _CONV_MAX_ELEMENTS:
++            out[:, :, z0:z1].copy_(F.conv3d(xt, weight, bias, stride=stride))
++            continue
++        row_in, row_out = n * c_in * xt.size(2) * w, n * c_out * (z1 - z0) * zw
++        rows = max(1, min((_CONV_MAX_ELEMENTS // row_in - kh) // sh + 1, _CONV_MAX_ELEMENTS // row_out))
++        for y0 in range(0, zh, rows):
++            y1 = min(zh, y0 + rows)
++            out[:, :, z0:z1, y0:y1].copy_(F.conv3d(xt[:, :, :, y0 * sh:(y1 - 1) * sh + kh], weight, bias, stride=stride))
++    return out
++
+ 
+ def _ck_eligible(x):
+     """fp16 on CUDA: the channels_last_3d path; the kitchen conv itself needs the fp16-accumulate opt-in."""
+@@ -667,7 +699,7 @@ class InflatedCausalConv3d(ops.Conv3d):
+             if _fp16_accumulate_wanted(padded):
+                 return comfy_kitchen.fp16_conv3d(padded, weight_cl, bias, stride=tuple(self.stride))
+             # cuDNN keeps channels_last_3d in and out, so the layout still saves its transposes
+-            return F.conv3d(padded, weight_cl, bias, stride=tuple(self.stride))
++            return _bounded_conv3d(padded, weight_cl, bias, stride=tuple(self.stride))
+         finally:
+             comfy.ops.uncast_bias_weight(self, weight, bias, offload_stream)
+ 
+@@ -733,7 +765,7 @@ class InflatedCausalConv3d(ops.Conv3d):
+             # does not, cuDNN takes the whole buffer (the kitchen would decline and copy a second output)
+             if (not _fp16_accumulate_wanted(buf) or kt * c * hp * wp > self._CK_MAX_VIEW_ELEMENTS
+                     or weight.size(0) * out_hw > self._CK_MAX_VIEW_ELEMENTS):
+-                out = F.conv3d(buf, weight_cl, bias, stride=stride)   # cuDNN, NDHWC in and out
++                out = _bounded_conv3d(buf, weight_cl, bias, stride=stride)   # cuDNN, NDHWC in and out
+             else:
+                 zt = (buf.size(2) - kt) // sd + 1
+                 out = torch.empty((b, weight.size(0), zt, (hp - self.kernel_size[1]) // sh + 1, (wp - self.kernel_size[2]) // sw + 1),
+@@ -778,7 +810,7 @@ class InflatedCausalConv3d(ops.Conv3d):
+                 if fused:
+                     residual = None
+             else:
+-                out = F.conv3d(buf, tap, bias)
++                out = _bounded_conv3d(buf, tap, bias)
+             if memory_state in (MemoryState.INITIALIZING, MemoryState.ACTIVE):
+                 # pushed now so the buffer can go; three kept, as the oldest is still this call's first tap
+                 memory_cache.push_frames(self, buf if has_memory else buf.expand(-1, -1, 2, -1, -1), 3)
+@@ -1004,7 +1036,7 @@ class Upsample3D(nn.Module):
+         bk = None if bias is None else bias[k:k + c]
+         if _fp16_accumulate_wanted(x):
+             return comfy_kitchen.fp16_conv3d(x, wk, bk)
+-        return F.conv3d(x, wk, bk)
++        return _bounded_conv3d(x, wk, bk)
+ 
+     def _expand_into(self, dst, x, phases, drop_head):
+         """Write the 1x1 expansion of ``x`` for temporal ``phases`` into the conv's padded buffer ``dst``,
