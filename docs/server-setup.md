@@ -1706,6 +1706,10 @@ LAN/Tailscale at `http://<host>:8188`.
   ComfyUI v0.48.2 from `/srv/ai/venvs/comfyui-048`, torch 2.8.0+cu128; this venv is the 0.30.1
   rollback venv. ADR-0041.) PyTorch **2.6.0+cu124** stock wheels — support
   V100 sm_70 (and P100 sm_60), so no custom build (unlike llama.cpp). Arch list = sm_50…sm_90.
+- **Local core patch (ADR-0053):** `comfy/ldm/seedvr/vae.py` carries
+  `scripts/patches/comfyui-seedvr2-bounded-conv3d.patch`. Without it, SeedVR2 video upscales hang
+  for hours on the V100s. After any ComfyUI update, re-apply it with
+  `git -C /srv/ai/comfyui apply /srv/ai/scripts/patches/comfyui-seedvr2-bounded-conv3d.patch`.
 - Models (`comfyui/models/checkpoints/`, gitignored): all-in-one checkpoints, loaded with the
   standard **Load Checkpoint** node:
   | file | ~size | use |
