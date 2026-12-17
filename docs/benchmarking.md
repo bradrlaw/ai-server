@@ -134,7 +134,7 @@ concurrency 1–16. Harness/method unchanged from the 2026-07-21 baseline below
 (`scripts/parallel-sweep.py`, benchmarking `:9090` directly, restoring the pristine
 `llama-swap.yaml` on exit). Chart labels show slot **and** backing model.
 
-![--parallel throughput sweep — peak aggregate tok/s per model (2026-08-24)](img/parallel-sweep-20260824.png)
+![--parallel throughput sweep (2026-08-24) — out of date, rerun coming soon](img/parallel-sweep-20260824.png?v=2)
 
 *Raw data: [`data/parallel-sweep-20260824.csv`](data/parallel-sweep-20260824.csv)
 (regenerate the chart with `benchmarks/llm-scaling-bench/.venv/bin/python
