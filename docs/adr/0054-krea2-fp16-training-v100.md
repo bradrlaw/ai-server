@@ -1,0 +1,73 @@
+# ADR-0054: Patch ai-toolkit's Krea 2 model so fp16 LoRA training works (and is ~3.8× faster) on the V100s
+
+- **Status:** Accepted (LoRA quality vs bf16 still being validated)
+- **Date:** 2026-12-20
+- **Deciders:** @bradrlaw (+ Copilot CLI)
+
+## Context
+- Krea 2 LoRA jobs in ai-toolkit (ADR-0020, ADR-0052) used `train.dtype: bf16` and ran at
+  ~15–18 s/step on a V100. A 3000-step run took ~15 hours.
+- V100 (sm_70) has no bf16 tensor cores. Measured on idx1 (torch 2.6, cu124): a large bf16 GEMM
+  runs at ~9 TFLOPS against ~78 TFLOPS in fp16, so a bf16 job is GEMM-bound.
+- Attention was slow too, and not because of the degenerate attention mask in upstream issue
+  ostris/ai-toolkit#1120 (that issue was measured on ROCm). Krea 2 uses grouped-query attention
+  (48 query, 12 KV heads, `enable_gqa=True`). PyTorch's SDPA does GQA only on the flash, cuDNN and
+  math kernels, and flash/cuDNN need sm_80+. The memory-efficient kernel only supports fp16, not
+  bf16, on sm_70. So every Krea 2 attention call on a V100 ran on the math kernel. Dropping the
+  mask saved ~6% of attention time (<1% per step).
+- Stock fp16 (`train.dtype: fp16`) ran at ~4.5 s/step but ~15% of steps were NaN ("loss is nan",
+  6 of 40). A forward hook traced it to the residual stream of the single-stream blocks: a block's
+  input reached |x| ≈ 53,696, and fp16's max is 65,504.
+- ComfyUI already runs Krea 2 *inference* in fp16 on these cards.
+
+## Decision
+- `scripts/patch-ai-toolkit-krea2-fp16.py` patches
+  `extensions_built_in/diffusion_models/krea2/src/mmdit.py`:
+  1. **fp32 residual stream.** When a `SingleStreamBlock` runs in fp16 (its modulation `vec`
+     is fp16), the residual `x` and the gated adds are kept in fp32. The pre/post RMSNorm outputs
+     are cast back to fp16, so every matmul still runs in fp16. `LastLayer` casts its normed input
+     to the modulation dtype, which ends the fp32 stream.
+  2. **Expanded K/V heads.** In fp16 on CUDA cards below sm_80, `attention()` repeats the K/V
+     heads (`repeat_interleave`) and calls SDPA without `enable_gqa`, so it can use the
+     memory-efficient kernel.
+- bf16 and fp32 jobs, and fp16 on sm_80+ cards, keep the stock code paths. A unit test on idx1
+  found the patched block and `LastLayer` bit-identical to stock in bf16 (forward and grad).
+- `install-ai-toolkit.sh` step 5 re-applies the patch after every checkout. It anchors on exact
+  upstream text and is idempotent (marker comment). If upstream moves an anchor, the script changes
+  nothing and exits 2, and the installer only warns, because bf16 jobs don't need the patch.
+- To use it, set `train.dtype: fp16` in the job (ai-toolkit UI: the Advanced config editor; the
+  simple form's "Data Type" is the *save* dtype).
+
+## Measurements (idx1, the first identity-LoRA job config: 512/768 buckets, rank 32, qfloat8, low_vram)
+| variant | train_loop avg | NaN steps |
+|---|---|---|
+| bf16 (stock) | 14.8 s | 0 / 20 |
+| fp16 (stock) | 4.48 s | 6 / 40 |
+| fp16 + fp32 residual | 4.95 s | 0 / 30 |
+| fp16 + fp32 residual + expanded K/V (this patch, in tree) | **3.9–4.0 s** | 0 / 40 |
+
+Peak VRAM for the patched fp16 run was ~24.8 GB.
+
+## Consequences
+- Positive: Krea 2 LoRA steps are ~3.8× faster. A 3000-step job takes ~3.5 h instead of ~15 h.
+- Negative / trade-offs:
+  - ai-toolkit has no loss scaling: its GradScaler code is commented out in `SDTrainer.py`.
+  - The LoRA weights are cast to the train dtype (`network.force_to`), so they live in fp16.
+    Small gradients or updates may underflow or round away.
+  - So fp16 LoRAs are **not yet proven** equal to bf16 ones. A side-by-side run against a
+    finished bf16 job is pending.
+  - Fallback if quality is short: keep the LoRA weights in fp32 and compute in fp16.
+  - The fp32 residual stream costs a little VRAM: the checkpointed block inputs are fp32.
+- Follow-ups:
+  - Compare an fp16 run with the bf16 baseline run (samples and checkpoints at matching steps).
+  - Re-check the anchors when bumping `AITK_REF`.
+
+## Alternatives considered
+- **Apply the #1120 mask patch only.** On a V100 it saves <1% per step, because bf16 + GQA forces the
+  math kernel with or without the mask.
+- **Clamp with `nan_to_num`, as ComfyUI does for Flux in fp16.** Clamping distorts the residual
+  stream exactly where it is largest. Keeping it in fp32 is exact and costs ~10% of the fp16 step.
+- **Upgrade torch or ai-toolkit.** The pinned torch 2.6 / CUDA 12.x stack is required for sm_70
+  (ADR-0020). Even upstream's latest SDPA has no GQA on the memory-efficient kernel.
+- **Split one job over both V100s / run two jobs.** idx1 serves the `coding` LLM, and the GPU lease
+  (ADR-0052) is designed around one training card.
