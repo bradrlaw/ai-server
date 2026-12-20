@@ -1,6 +1,6 @@
-# ADR-0054: Patch ai-toolkit's Krea 2 model so fp16 LoRA training works (and is ~3.8× faster) on the V100s
+# ADR-0054: Patch ai-toolkit so Krea 2 LoRA training works in fp16 (~4× faster) on the V100s
 
-- **Status:** Accepted (LoRA quality vs bf16 still being validated)
+- **Status:** Accepted (full-run LoRA quality vs bf16 still being compared)
 - **Date:** 2026-12-20
 - **Deciders:** @bradrlaw (+ Copilot CLI)
 
@@ -19,10 +19,18 @@
   6 of 40). A forward hook traced it to the residual stream of the single-stream blocks: a block's
   input reached |x| ≈ 53,696, and fp16's max is 65,504.
 - ComfyUI already runs Krea 2 *inference* in fp16 on these cards.
+- A first full fp16 run with only fixes 1-2 below (no NaN steps, normal-looking loss) was **broken**.
+  ai-toolkit has no loss scaling: its GradScaler code is commented out in `SDTrainer.py`. The LoRA
+  params are fp32 (`BaseSDTrainProcess` forces the trained network to fp32), but the activation
+  gradients reaching them flow back through the fp16 model and mostly underflowed.
+  - At step 500 the median LoRA `|B|` was 0.018. The bf16 run had 0.65 at step 750.
+  - Block 0 absorbed the learning instead and blew up: its `mlp.up` `|B·A|` was 28, against 0.8 in bf16.
+  - Its samples turned to the same noise for every prompt from step 750.
 
 ## Decision
 - `scripts/patch-ai-toolkit-krea2-fp16.py` patches
-  `extensions_built_in/diffusion_models/krea2/src/mmdit.py`:
+  `extensions_built_in/diffusion_models/krea2/src/mmdit.py` (1, 2) and
+  `extensions_built_in/sd_trainer/SDTrainer.py` (3):
   1. **fp32 residual stream.** When a `SingleStreamBlock` runs in fp16 (its modulation `vec`
      is fp16), the residual `x` and the gated adds are kept in fp32. The pre/post RMSNorm outputs
      are cast back to fp16, so every matmul still runs in fp16. `LastLayer` casts its normed input
@@ -30,6 +38,12 @@
   2. **Expanded K/V heads.** In fp16 on CUDA cards below sm_80, `attention()` repeats the K/V
      heads (`repeat_interleave`) and calls SDPA without `enable_gqa`, so it can use the
      memory-efficient kernel.
+  3. **Dynamic loss scaling** for `train.dtype: fp16` (any model):
+     - a `torch.amp.GradScaler` (init 2^16, growth every 500 steps) scales the loss for every
+       `accelerator.backward`;
+     - it unscales the fp32 LoRA grads before clipping;
+     - `scaler.step` skips a step whose grads overflow, then the scaler updates.
+     - Scale changes are logged as `[aiserver] fp16 loss scale ...`.
 - bf16 and fp32 jobs, and fp16 on sm_80+ cards, keep the stock code paths. A unit test on idx1
   found the patched block and `LastLayer` bit-identical to stock in bf16 (forward and grad).
 - `install-ai-toolkit.sh` step 5 re-applies the patch after every checkout. It anchors on exact
@@ -48,16 +62,24 @@
 
 Peak VRAM for the patched fp16 run was ~24.8 GB.
 
+LoRA growth, median `|B|` over the 256 LoRA modules (largest `|B·A|` block in brackets):
+| run | step 250 | step 500 | step 750 |
+|---|---|---|---|
+| bf16 (stock) | — | — | 0.65 (block 9) |
+| fp16, fixes 1-2 only | 0.017 (block 0) | 0.018 (block 0, 9.5) | 0.036 (block 0, 28): noise samples |
+| fp16, fixes 1-3 | **0.37** (block 21) | | |
+
+With loss scaling the scale stayed at 2^16, with no overflow, over the first 250 steps. The full run
+averaged ~3.3 s/step of training, plus ~80 s per 4-image sample round.
+
 ## Consequences
 - Positive: Krea 2 LoRA steps are ~3.8× faster. A 3000-step job takes ~3.5 h instead of ~15 h.
 - Negative / trade-offs:
-  - ai-toolkit has no loss scaling: its GradScaler code is commented out in `SDTrainer.py`.
-  - The LoRA weights are cast to the train dtype (`network.force_to`), so they live in fp16.
-    Small gradients or updates may underflow or round away.
-  - So fp16 LoRAs are **not yet proven** equal to bf16 ones. A side-by-side run against a
-    finished bf16 job is pending.
-  - Fallback if quality is short: keep the LoRA weights in fp32 and compute in fp16.
+  - fp16 LoRAs are not yet proven equal to bf16 ones over a full run. The side-by-side run
+    against the finished bf16 job is in progress.
   - The fp32 residual stream costs a little VRAM: the checkpointed block inputs are fp32.
+  - "No NaN steps" is not a sufficient test of fp16 training. Check that the LoRA weights grow at
+    a rate comparable to bf16 (median `|B|` per checkpoint) before trusting a run.
 - Follow-ups:
   - Compare an fp16 run with the bf16 baseline run (samples and checkpoints at matching steps).
   - Re-check the anchors when bumping `AITK_REF`.

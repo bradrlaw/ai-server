@@ -3,8 +3,7 @@
 
 V100 (sm_70) has no bf16 tensor cores: bf16 GEMMs run at ~9 TFLOPS against ~78 in fp16,
 so a Krea 2 job with `train.dtype: bf16` takes ~15 s/step and fp16 ~4. Stock ai-toolkit
-fp16 has two problems on this card, both in
-extensions_built_in/diffusion_models/krea2/src/mmdit.py, and this script fixes both:
+fp16 has three problems, and this script fixes all three:
 
   1. NaN steps. The residual stream of the 28 single-stream blocks grows to ~54k, close
      to fp16's 65504 max, and overflows on ~15% of steps ("loss is nan", step skipped).
@@ -16,8 +15,16 @@ extensions_built_in/diffusion_models/krea2/src/mmdit.py, and this script fixes b
      falls back to the math kernel. Fix: in fp16 on pre-sm_80 CUDA cards, expand the K/V
      heads (repeat_interleave) and call SDPA without enable_gqa, which picks the
      memory-efficient kernel (~3x faster attention).
+  (1 and 2 are in extensions_built_in/diffusion_models/krea2/src/mmdit.py.)
+  3. No loss scaling (extensions_built_in/sd_trainer/SDTrainer.py; upstream's GradScaler
+     code is commented out). The LoRA weights are fp32, but the activation gradients that
+     reach them flow back through the fp16 model and mostly underflow to zero: a stock-fp16
+     run's LoRA barely learned outside block 0, which blew up instead (samples turned to
+     noise by step 750). Fix: for `train.dtype: fp16`, a torch.amp.GradScaler scales the
+     loss before backward, unscales the (fp32) grads before clipping, and skips steps whose
+     grads overflow, adapting the scale as it goes.
 
-bf16 / fp32 jobs, and fp16 on sm_80+ cards, run the stock code paths unchanged.
+bf16 / fp32 jobs, and fp16 on sm_80+ cards (for 1-2), run the stock code paths unchanged.
 
 Text anchors on the pinned upstream (AITK_REF in install-ai-toolkit.sh). Idempotent (a
 marker comment). If an anchor is missing on a newer upstream it changes nothing and exits 2.
@@ -28,11 +35,12 @@ Usage: patch-ai-toolkit-krea2-fp16.py [--check] [REPO]   (default /srv/ai/ai-too
 import pathlib
 import sys
 
-TARGET = "extensions_built_in/diffusion_models/krea2/src/mmdit.py"
+MMDIT = "extensions_built_in/diffusion_models/krea2/src/mmdit.py"
+SDTRAINER = "extensions_built_in/sd_trainer/SDTrainer.py"
 MARKER = "# aiserver fp16 patch (ADR-0054)"
 
-# (old, new, expected count); applied in order, all-or-nothing
-EDITS = [
+# (old, new, expected count); applied in order, all-or-nothing per file
+MMDIT_EDITS = [
     # 2. GQA -> expanded K/V heads on pre-sm_80 cards in fp16
     (
         "    with sdpa_kernel(\n"
@@ -122,9 +130,67 @@ EDITS = [
     ),
 ]
 
+SDTRAINER_EDITS = [
+    (
+        "        self.cached_blank_embeds: Optional[PromptEmbeds] = None\n",
+        f"        {MARKER}: dynamic loss scaling for fp16 training. The LoRA\n"
+        "        # params are fp32, but activation grads through the fp16 model underflow without it.\n"
+        "        self._aiserver_scaler = None\n"
+        "        if self.train_config.dtype in (\"fp16\", \"float16\"):\n"
+        "            self._aiserver_scaler = torch.amp.GradScaler(\"cuda\", init_scale=2.0 ** 16, growth_interval=500)\n"
+        "\n"
+        "        self.cached_blank_embeds: Optional[PromptEmbeds] = None\n",
+        1,
+    ),
+    (
+        "    def hook_train_loop(self",
+        f"    {MARKER}\n"
+        "    def _aiserver_scale_loss(self, loss):\n"
+        "        scaler = getattr(self, \"_aiserver_scaler\", None)\n"
+        "        return scaler.scale(loss) if scaler is not None else loss\n"
+        "\n"
+        "    def hook_train_loop(self",
+        1,
+    ),
+    (
+        "self.accelerator.backward(loss * accum_scale if accum_scale != 1.0 else loss)",
+        "self.accelerator.backward(self._aiserver_scale_loss(loss * accum_scale if accum_scale != 1.0 else loss))",
+        2,
+    ),
+    (
+        "        self.accelerator.backward(loss)\n",
+        "        self.accelerator.backward(self._aiserver_scale_loss(loss))\n",
+        1,
+    ),
+    (
+        "            sync_grad_transfers()\n",
+        "            sync_grad_transfers()\n"
+        f"            {MARKER}: unscale before clipping (skips the step on inf/nan)\n"
+        "            if self._aiserver_scaler is not None:\n"
+        "                self._aiserver_scaler.unscale_(self.optimizer)\n",
+        1,
+    ),
+    (
+        "                self.optimizer.step()\n",
+        "                if self._aiserver_scaler is not None:\n"
+        "                    old_scale = self._aiserver_scaler.get_scale()\n"
+        "                    self._aiserver_scaler.step(self.optimizer)\n"
+        "                    self._aiserver_scaler.update()\n"
+        "                    new_scale = self._aiserver_scaler.get_scale()\n"
+        "                    if new_scale != old_scale:\n"
+        "                        print_acc(f\"[aiserver] fp16 loss scale {old_scale:g} -> {new_scale:g}\"\n"
+        "                                  + (\" (step skipped: inf/nan grads)\" if new_scale < old_scale else \"\"))\n"
+        "                else:\n"
+        "                    self.optimizer.step()\n",
+        1,
+    ),
+]
 
-def patch_text(text: str) -> str:
-    for old, new, count in EDITS:
+TARGETS = {MMDIT: MMDIT_EDITS, SDTRAINER: SDTRAINER_EDITS}
+
+
+def patch_text(text: str, edits) -> str:
+    for old, new, count in edits:
         found = text.count(old)
         if found != count:
             raise ValueError(f"anchor found {found}x (expected {count}): {old.splitlines()[0].strip()!r}")
@@ -136,22 +202,30 @@ def main() -> int:
     args = sys.argv[1:]
     check = "--check" in args
     args = [a for a in args if a != "--check"]
-    path = pathlib.Path(args[0] if args else "/srv/ai/ai-toolkit") / TARGET
-    text = path.read_text()
-    if MARKER in text:
-        print(f"already patched: {TARGET}")
-        return 0
+    repo = pathlib.Path(args[0] if args else "/srv/ai/ai-toolkit")
+    pending = {}
+    for target, edits in TARGETS.items():
+        path = repo / target
+        text = path.read_text()
+        if MARKER in text:
+            print(f"already patched: {target}")
+            continue
+        if check:
+            print(f"needs patch: {target}")
+            pending[target] = None
+            continue
+        try:
+            new = patch_text(text, edits)
+        except ValueError as e:
+            print(f"NOT patched ({target} changed upstream?): {e}", file=sys.stderr)
+            return 2
+        compile(new, str(path), "exec")
+        pending[target] = (path, new)
     if check:
-        print(f"needs patch: {TARGET}")
-        return 1
-    try:
-        new = patch_text(text)
-    except ValueError as e:
-        print(f"NOT patched ({TARGET} changed upstream?): {e}", file=sys.stderr)
-        return 2
-    compile(new, str(path), "exec")
-    path.write_text(new)
-    print(f"patched: {TARGET}")
+        return 1 if pending else 0
+    for target, (path, new) in pending.items():  # write only once every file patched cleanly
+        path.write_text(new)
+        print(f"patched: {target}")
     return 0
 
 

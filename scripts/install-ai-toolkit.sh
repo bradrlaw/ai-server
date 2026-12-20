@@ -97,8 +97,8 @@ echo "scipy==1.12.0" >> requirements_v100.txt   # from upstream requirements.txt
 echo "==> 5/7 patch custom_op signatures torch 2.6 rejects (list[...] -> typing.List), Krea 2 fp16"
 python3 "${AI_ROOT}/scripts/patch-ai-toolkit-torch26.py" "${REPO}"
 python3 "${AI_ROOT}/scripts/patch-ai-toolkit-torch26.py" --check "${REPO}" >/dev/null
-# Krea 2 fp16 training on the V100s (ADR-0054). Optional: bf16 jobs don't need it, so an
-# upstream change that moves its anchors only warns (fp16 Krea 2 jobs then NaN and run slower).
+# fp16 LoRA training (Krea 2 speed + NaN fixes, loss scaling; ADR-0054). Optional: bf16 jobs don't need it, so an
+# upstream change that moves its anchors only warns (fp16 jobs are then unsafe: use bf16).
 if ! python3 "${AI_ROOT}/scripts/patch-ai-toolkit-krea2-fp16.py" "${REPO}"; then
   echo "    WARNING: Krea 2 fp16 patch not applied; re-check its anchors (ADR-0054)" >&2
 fi
