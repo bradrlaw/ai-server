@@ -1,6 +1,6 @@
 # ADR-0054: Patch ai-toolkit so Krea 2 LoRA training works in fp16 (~4× faster) on the V100s
 
-- **Status:** Accepted (full-run LoRA quality vs bf16 still being compared)
+- **Status:** Accepted
 - **Date:** 2026-12-20
 - **Deciders:** @bradrlaw (+ Copilot CLI)
 
@@ -69,19 +69,26 @@ LoRA growth, median `|B|` over the 256 LoRA modules (largest `|B·A|` block in b
 | fp16, fixes 1-2 only | 0.017 (block 0) | 0.018 (block 0, 9.5) | 0.036 (block 0, 28): noise samples |
 | fp16, fixes 1-3 | **0.37** (block 21) | | |
 
-With loss scaling the scale stayed at 2^16, with no overflow, over the first 250 steps. The full run
-averaged ~3.3 s/step of training, plus ~80 s per 4-image sample round.
+Full 3000-step runs, same config (median `|B|` / median `|B·A|` / max `|B·A|`, top block):
+| run | step 1500 | step 3000 (final) | wall time |
+|---|---|---|---|
+| bf16 (stock) | 0.92 / 0.68 / 7.1 (block 11) | 1.37 / 1.14 / 13.1 (block 11) | ~15 h |
+| fp16, fixes 1-3 | 0.96 / 0.70 / 7.1 (block 11) | 1.33 / 1.15 / 13.7 (block 11) | **3 h 17 min** |
+
+The fp16 run had 0 NaN steps. The loss scale grew from 2^16 to 2^20 and settled around 2^18-2^19
+with a few overflow back-offs. It averaged ~3.3 s/step of training alone (~3.6-4.1 s while the
+other V100 was also training), plus ~80 s per 4-image sample round. The LoRA grew the same way
+as the bf16 one, in the same blocks.
 
 ## Consequences
 - Positive: Krea 2 LoRA steps are ~3.8× faster. A 3000-step job takes ~3.5 h instead of ~15 h.
 - Negative / trade-offs:
-  - fp16 LoRAs are not yet proven equal to bf16 ones over a full run. The side-by-side run
-    against the finished bf16 job is in progress.
+  - fp16 and bf16 LoRAs match in weight growth over a full run (table above). Image quality is
+    judged from the samples at matching steps.
   - The fp32 residual stream costs a little VRAM: the checkpointed block inputs are fp32.
   - "No NaN steps" is not a sufficient test of fp16 training. Check that the LoRA weights grow at
     a rate comparable to bf16 (median `|B|` per checkpoint) before trusting a run.
 - Follow-ups:
-  - Compare an fp16 run with the bf16 baseline run (samples and checkpoints at matching steps).
   - Re-check the anchors when bumping `AITK_REF`.
 
 ## Alternatives considered
