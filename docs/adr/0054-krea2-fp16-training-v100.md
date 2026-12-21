@@ -100,3 +100,12 @@ as the bf16 one, in the same blocks.
   (ADR-0020). Even upstream's latest SDPA has no GQA on the memory-efficient kernel.
 - **Split one job over both V100s / run two jobs.** idx1 serves the `coding` LLM, and the GPU lease
   (ADR-0052) is designed around one training card.
+
+## Addendum 2026-12-21: fp16 on Krea 2 Raw at 1024
+A full identity-LoRA run used this patch on **Krea 2 Raw** (bf16 weights, qfloat8) at a single
+`[1024]` bucket: rank 32, lr 2e-4, EMA 0.99, 2000 steps, loss masks, on idx2 under a GPU lease.
+- ~9.3 s/step, 2000 steps in **5 h 10 min**, ~25.7 GB peak VRAM, 0 NaN or mask errors.
+- The owner rated the 1500 and 2000 checkpoints, rendered on Turbo, clearly better than the
+  512/768 run measured above: good likeness on almost every render, almost no artifacts.
+- Krea's technical report says Raw was pretrained at 256, 512 and 1024 px (never 768), so identity
+  LoRAs on this server now train on Raw at 1024.
