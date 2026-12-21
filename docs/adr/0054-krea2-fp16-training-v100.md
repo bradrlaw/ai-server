@@ -43,7 +43,7 @@
        `accelerator.backward`;
      - it unscales the fp32 LoRA grads before clipping;
      - `scaler.step` skips a step whose grads overflow, then the scaler updates.
-     - Scale changes are logged as `[aiserver] fp16 loss scale ...`.
+     - Scale changes are logged as `[aiserver] loss scale ...`.
 - bf16 and fp32 jobs, and fp16 on sm_80+ cards, keep the stock code paths. A unit test on idx1
   found the patched block and `LastLayer` bit-identical to stock in bf16 (forward and grad).
 - `install-ai-toolkit.sh` step 5 re-applies the patch after every checkout. It anchors on exact
