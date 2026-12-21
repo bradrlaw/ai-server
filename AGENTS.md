@@ -24,6 +24,12 @@ Read this first, then the detailed docs:
 - **Keep all work under `/srv/ai`.** Record design decisions as ADRs in `docs/adr/`.
 - **Commits:** append the trailer `Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>`.
 - Remote: `github.com/bradrlaw/ai-server` (**public** — keep secrets, tailnet IPs and other host identifiers out of tracked files).
+- **Private names never reach GitHub (ADR-0055).** No personal LoRA, trigger, dataset or job names
+  (or LoRA file names) in tracked files, paths, commit messages, or PR/issue text; write
+  "identity LoRA" etc. Git hooks (`scripts/install-git-hooks.sh`) run `scripts/check-private-terms.py`
+  on commit and push; **never use `--no-verify`**. Pipe PR/issue bodies through
+  `scripts/check-private-terms.py --text` before `gh pr create/edit/comment`. The term list lives only
+  in untracked `.git/info/private-terms` (+ auto-derived ai-toolkit/LoRA names); never copy terms into the repo.
 
 ## Critical operational facts (avoid these traps)
 - **GPU leases (ADR-0052).** ai-toolkit training leases one V100 (picked on the status page) via
