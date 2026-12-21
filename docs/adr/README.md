@@ -71,6 +71,7 @@ sessions) don't re-litigate settled choices or lose the reasoning behind them.
 | [0052](0052-gpu-lease-ai-toolkit-mcp.md) | GPU lease for ai-toolkit training (card picked on the status page, its LLM paused while a job runs) + ai-toolkit MCP bridge (our griptape fork, `:9002`, mcpo-only) | Accepted |
 | [0053](0053-seedvr2-vae-bounded-conv3d.md) | Patch ComfyUI's SeedVR2 VAE so each conv3d stays under 2^31 elements (cuDNN 9.1 on V100 stalls above that; the upscale hung 2 h+, now 158 s) | Accepted |
 | [0054](0054-krea2-fp16-training-v100.md) | Patch ai-toolkit for Krea 2 fp16 training on the V100s: fp32 residual stream (no NaN steps), expanded K/V heads (efficient SDPA instead of math), dynamic loss scaling (stock fp16 LoRAs barely learned); ~4× faster than bf16 | Accepted |
+| [0055](0055-private-terms-guard.md) | Local git hooks block private names (personal LoRA/trigger/dataset/job names, LoRA file names) from commits, pushes and PR text; terms come only from untracked sources | Accepted |
 
 ## Template
 Copy [`template.md`](template.md) for new records.
