@@ -5,11 +5,10 @@
 - **Deciders:** @bradrlaw (+ Copilot CLI)
 
 ## Context
-This repo is public. Two commits on the fp16-training branch (ADR-0054) named the owner's
-personal identity LoRA in an ADR heading. The branch was rewritten and force-pushed on
-2026-12-21, but GitHub keeps the replaced commits reachable by SHA (and from the PR's
-"force-pushed" timeline entry) until GitHub Support purges them. Agents work fast and write a
-lot of docs, so a written rule alone isn't enough.
+This repo is public. A private name once reached a pushed branch in an ADR, and it had to be
+rewritten out of the branch's history. Even after a rewrite and force-push, GitHub keeps the
+replaced commits reachable by SHA, so prevention matters more than cleanup. Agents work fast
+and write a lot of docs, so a written rule alone isn't enough.
 
 Private names include LoRA trigger words, ai-toolkit dataset and job names, and the file names
 of LoRAs in `comfyui/models/loras/`. Many of these are personal or adult. They can also leak
