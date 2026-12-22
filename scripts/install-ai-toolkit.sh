@@ -94,13 +94,17 @@ grep -qx 'torchao==0.9.0' requirements_v100.txt && grep -qx 'torchcodec==0.3.0' 
 echo "scipy==1.12.0" >> requirements_v100.txt   # from upstream requirements.txt
 "${VENV}/bin/pip" install --no-cache-dir -r requirements_v100.txt -c constraints_v100.txt
 
-echo "==> 5/7 patch custom_op signatures torch 2.6 rejects (list[...] -> typing.List), Krea 2 fp16"
+echo "==> 5/7 patch custom_op signatures torch 2.6 rejects (list[...] -> typing.List), Krea 2 fp16, MiniMax-H3 V100"
 python3 "${AI_ROOT}/scripts/patch-ai-toolkit-torch26.py" "${REPO}"
 python3 "${AI_ROOT}/scripts/patch-ai-toolkit-torch26.py" --check "${REPO}" >/dev/null
 # fp16 LoRA training (Krea 2 speed + NaN fixes, loss scaling; ADR-0054). Optional: bf16 jobs don't need it, so an
 # upstream change that moves its anchors only warns (fp16 jobs are then unsafe: use bf16).
 if ! python3 "${AI_ROOT}/scripts/patch-ai-toolkit-krea2-fp16.py" "${REPO}"; then
   echo "    WARNING: Krea 2 fp16 patch not applied; re-check its anchors (ADR-0054)" >&2
+fi
+# MiniMax-H3 on V100 (ADR-0056): bf16 ConvRot Triton kernels -> torch fallback, fp16 overflow fixes. Optional too.
+if ! python3 "${AI_ROOT}/scripts/patch-ai-toolkit-h3-v100.py" "${REPO}"; then
+  echo "    WARNING: MiniMax-H3 V100 patch not applied; re-check its anchors (ADR-0056)" >&2
 fi
 
 echo "==> 6/7 point the UI worker at our venv (it looks for TOOLKIT_ROOT/venv)"
