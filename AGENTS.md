@@ -32,7 +32,7 @@ Read this first, then the detailed docs:
   in untracked `.git/info/private-terms` (+ auto-derived ai-toolkit/LoRA names); never copy terms into the repo.
 
 ## Critical operational facts (avoid these traps)
-- **GPU leases (ADR-0052).** ai-toolkit training leases one V100 (picked on the status page) via
+- **GPU leases (ADR-0052).** ai-toolkit training leases a V100 (the UI job's GPU 1/2, else the status-page card) via
   `scripts/gpu_lease.py`; while `var/gpu-lease/gpu<N>.json` is live, llama-swap preflight (exit 75) and
   ComfyUI (503) refuse that card and its LLM is offline. Check `python3 scripts/gpu_lease.py status`
   before GPU work. Agents train through the `ai-toolkit` MCP (`:9002`, mcpo-only).
