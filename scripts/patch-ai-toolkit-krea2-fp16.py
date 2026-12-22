@@ -22,7 +22,8 @@ fp16 has three problems, and this script fixes all three:
      run's LoRA barely learned outside block 0, which blew up instead (samples turned to
      noise by step 750). Fix: for `train.dtype: fp16`, a torch.amp.GradScaler scales the
      loss before backward, unscales the (fp32) grads before clipping, and skips steps whose
-     grads overflow, adapting the scale as it goes.
+     grads overflow, adapting the scale as it goes. A step with no grads at all (the trainer
+     swaps a NaN loss for a graph-less zero) is skipped too; GradScaler would assert on it.
 
 bf16 / fp32 jobs, and fp16 on sm_80+ cards (for 1-2), run the stock code paths unchanged.
 
@@ -166,14 +167,23 @@ SDTRAINER_EDITS = [
     (
         "            sync_grad_transfers()\n",
         "            sync_grad_transfers()\n"
-        f"            {MARKER}: unscale before clipping; grad_scaler.step() skips inf/nan steps\n"
-        "            if self.grad_scaler is not None:\n"
+        f"            {MARKER}: unscale before clipping; grad_scaler.step() skips inf/nan steps.\n"
+        "            # A nan loss is replaced by a zero loss with no graph, leaving no grads at all,\n"
+        "            # which GradScaler asserts on: skip that step instead.\n"
+        "            skip_step = self.grad_scaler is not None and not any(\n"
+        "                p.grad is not None for group in self.optimizer.param_groups for p in group[\"params\"]\n"
+        "            )\n"
+        "            if skip_step:\n"
+        "                print_acc(\"[aiserver] no gradients this step (nan loss?): optimizer step skipped\")\n"
+        "            elif self.grad_scaler is not None:\n"
         "                self.grad_scaler.unscale_(self.optimizer)\n",
         1,
     ),
     (
         "                self.optimizer.step()\n",
-        "                if self.grad_scaler is not None:\n"
+        "                if skip_step:\n"
+        "                    pass\n"
+        "                elif self.grad_scaler is not None:\n"
         "                    old_scale = self.grad_scaler.get_scale()\n"
         "                    self.grad_scaler.step(self.optimizer)\n"
         "                    self.grad_scaler.update()\n"

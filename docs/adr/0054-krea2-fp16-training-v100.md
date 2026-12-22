@@ -109,3 +109,9 @@ A full identity-LoRA run used this patch on **Krea 2 Raw** (bf16 weights, qfloat
   512/768 run measured above: good likeness on almost every render, almost no artifacts.
 - Krea's technical report says Raw was pretrained at 256, 512 and 1024 px (never 768), so identity
   LoRAs on this server now train on Raw at 1024.
+
+## Addendum 2026-12-22: skip steps with no gradients
+The loss scaling now skips a step when no LoRA param has a gradient. ai-toolkit swaps a NaN loss for
+a graph-less zero, and `GradScaler.step()` asserts on an optimizer with no inf checks, so before
+this one NaN step crashed an fp16 job. It now logs `[aiserver] no gradients this step (nan loss?):
+optimizer step skipped` and continues. Found while bringing up MiniMax-H3 in fp16 (ADR-0056).
