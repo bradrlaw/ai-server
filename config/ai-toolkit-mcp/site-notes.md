@@ -5,8 +5,10 @@ Read this before planning a training run. Where it differs from the general guid
 ## GPU: one card, chosen by the owner
 - Jobs train on **one Tesla V100 32 GB**, either idx1 or idx2. The owner picks which on the
   server's status page. `ai_toolkit_status` shows the current card under `site_status`.
-- `gpu_ids` is ignored. Every job goes on queue `0`, so jobs run **one at a time**, and
-  the server maps that queue to the chosen card.
+- `gpu_ids` is ignored. Every job you start goes on queue `0`, so your jobs run **one at a
+  time**, and the server maps that queue to the chosen card.
+- The owner can also run their own jobs from the web UI on either card, so both cards may be
+  busy. `site_status` lists the live leases.
 - When a job starts, the server unloads the LLM on that card (idx1 = `coding`, idx2 =
   `chat`) and brings it back when the job ends. That LLM may be the one you are running
   on, so **ask the user before starting a job**. Say which card it will use and roughly

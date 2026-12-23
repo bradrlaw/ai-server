@@ -94,3 +94,21 @@
   covers both paths.
 - **Writing our own MCP server.** Rejected: griptape's covers the API and the training knowledge
   well. Six small, optional knobs in a fork are less to maintain.
+
+## Addendum 2026-12-22: one job per card from the web UI
+- The owner wants a second LoRA job training on the other V100 while the first one runs. The
+  single card file made that impossible: every job went to the status-page card, which was
+  already leased, so the new job exited 75.
+- The hook now honours the job's own `gpu_ids` when it is exactly one leasable card (`1` or `2`).
+  The web UI passes it as `CUDA_VISIBLE_DEVICES` with `CUDA_DEVICE_ORDER=PCI_BUS_ID`, so its 1 and 2
+  are idx1 and idx2. Each card has its own ai-toolkit queue, so the owner can run one job per card.
+- Everything else (`0`, multi-GPU lists, unset) still goes to the status-page card. The MCP bridge
+  always uses `0` (`AI_TOOLKIT_MCP_GPU_IDS=0`), so agent jobs are unchanged: one at a time, on the
+  card the owner picked. They exit 75 if a UI job holds that card.
+- The job log names the source: `training GPU is idxN (from the gpu_ids)` or `(from the status page)`.
+- The lease is unchanged, so two jobs can never share a card. While both V100s train, `coding` and
+  `chat` are both offline and only `small` (idx0) answers.
+- The status-page selector is still locked while any ai-toolkit lease is live. It now only picks
+  the card for agent jobs and UI jobs left on GPU 0.
+- This supersedes "Only one job at a time" under Consequences, and the per-card-queue objection
+  under "Agent picks `gpu_ids`" for the owner's own web-UI jobs.

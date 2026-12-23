@@ -4,9 +4,11 @@ ai-toolkit-ui.service puts this directory on PYTHONPATH. That makes Python impor
 startup in every process the UI launches: training/inference jobs (`run.py <config>`) and the
 UI's helper scripts (`ui_scripts/*.py`). For those processes only, and before any job code or
 torch is imported, it:
-  - pins the process to the training card picked on the status page. The card number is read
-    from AITK_GPU_FILE (default /srv/ai/var/ai-toolkit/gpu, "1" or "2"; 2 if unset). The job's
-    own gpu_ids from the UI are overridden.
+  - pins the process to a card. A job whose gpu_ids (CUDA_VISIBLE_DEVICES, set by the UI) is
+    exactly one leasable card ("1" or "2") trains there, so the owner can run one job per card.
+    Anything else ("0", which the MCP bridge always uses, multi-GPU lists, unset) goes to the
+    card picked on the status page, read from AITK_GPU_FILE (default /srv/ai/var/ai-toolkit/gpu,
+    "1" or "2"; 2 if unset).
   - reserves that card with scripts/gpu_lease.py. This unloads the LLM on the card and makes
     ComfyUI let go of it. If the card can't be reserved, the job prints why (it ends up in the
     job log) and exits 75.
@@ -40,7 +42,10 @@ def _target():
     return None
 
 
-def _selected_gpu(allowed):
+def _selected_gpu(allowed, asked=None):
+    """(gpu, source): the job's own card if it asked for exactly one leasable card, else the status-page card."""
+    if asked and asked.strip() in allowed:
+        return asked.strip(), "gpu_ids"
     path = os.environ.get("AITK_GPU_FILE", "/srv/ai/var/ai-toolkit/gpu")
     try:
         with open(path) as f:
@@ -50,7 +55,7 @@ def _selected_gpu(allowed):
     gpu = gpu or os.environ.get("AITK_GPU_DEFAULT", "2")
     if gpu not in allowed:
         raise ValueError(f"{path} says GPU {gpu!r}; only {','.join(sorted(allowed))} can be used for training")
-    return gpu
+    return gpu, "status page"
 
 
 def _fail(msg):
@@ -69,14 +74,14 @@ def _main():
         import gpu_lease
     finally:
         sys.path.pop(0)
+    asked = os.environ.get("CUDA_VISIBLE_DEVICES")
     try:
-        gpu = _selected_gpu(gpu_lease.ALLOWED)
+        gpu, source = _selected_gpu(gpu_lease.ALLOWED, asked)
     except ValueError as e:
         _fail(f"not starting {label}: {e}")
-    asked = os.environ.get("CUDA_VISIBLE_DEVICES")
     os.environ["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
     os.environ["CUDA_VISIBLE_DEVICES"] = gpu
-    sys.stderr.write(f"[aiserver] {kind} {label}: training GPU is idx{gpu} (set on the status page)"
+    sys.stderr.write(f"[aiserver] {kind} {label}: training GPU is idx{gpu} (from the {source})"
                      + (f"; ignoring gpu_ids {asked}" if asked not in (None, "", gpu) else "")
                      + ". Reserving it (the LLM on that card goes offline until the job ends)...\n")
     sys.stderr.flush()
