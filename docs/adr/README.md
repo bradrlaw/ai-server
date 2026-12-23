@@ -73,7 +73,7 @@ sessions) don't re-litigate settled choices or lose the reasoning behind them.
 | [0054](0054-krea2-fp16-training-v100.md) | Patch ai-toolkit for Krea 2 fp16 training on the V100s: fp32 residual stream (no NaN steps), expanded K/V heads (efficient SDPA instead of math), dynamic loss scaling (stock fp16 LoRAs barely learned); ~4× faster than bf16 | Accepted |
 | [0055](0055-private-terms-guard.md) | Local git hooks block private names (personal LoRA/trigger/dataset/job names, LoRA file names) from commits, pushes and PR text; terms come only from untracked sources | Accepted |
 | [0056](0056-minimax-h3-training-v100.md) | Patch ai-toolkit so MiniMax-H3 LoRAs train on the V100s: bf16 ConvRot Triton kernels fall back to torch below sm_80, fp16 overflow fixes (fp32 residual + condition_proj, x/K rescale), skip no-gradient steps; fp16 ~2.5× faster than bf16 | Accepted |
-| [0057](0057-comfyui-text-generate-v100.md) | ComfyUI Generate Text / prompt upsamplers on the V100s: fused quantized linear returns the activation dtype (ops.py patch), `--disable-cuda-graphs` on both instances, P-Image upsampler decoded to fp16 (1.6 -> 7 tok/s) | Accepted |
+| [0057](0057-comfyui-text-generate-v100.md) | ComfyUI fused quantized linear returns the activation dtype (`ops.py` patch), so activation-quantized LLMs in Generate Text no longer crash fp32 generation on the V100s | Accepted |
 
 ## Template
 Copy [`template.md`](template.md) for new records.
