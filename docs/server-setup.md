@@ -1710,6 +1710,11 @@ LAN/Tailscale at `http://<host>:8188`.
   `scripts/patches/comfyui-seedvr2-bounded-conv3d.patch`. Without it, SeedVR2 video upscales hang
   for hours on the V100s. After any ComfyUI update, re-apply it with
   `git -C /srv/ai/comfyui apply /srv/ai/scripts/patches/comfyui-seedvr2-bounded-conv3d.patch`.
+- **Local core patch (ADR-0057):** `comfy/ops.py` carries
+  `scripts/patches/comfyui-quant-linear-out-dtype.patch` (Generate Text on quantized LLMs crashed with
+  a bf16/fp32 mismatch). Re-apply after updates the same way. Both units run `--disable-cuda-graphs`
+  (graph capture OOMs text generation on V100). For speed, decode quantized prompt upsamplers to fp16
+  with `scripts/comfyui-dequant-fp16.py` (P-Image upsampler: `p-image-oss_prompt_upsampler_fp16.safetensors`).
 - Models (`comfyui/models/checkpoints/`, gitignored): all-in-one checkpoints, loaded with the
   standard **Load Checkpoint** node:
   | file | ~size | use |
