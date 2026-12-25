@@ -39,7 +39,7 @@ DEFAULTS = {'instance': 'open', 'aspect': '16:9 (Widescreen)', 'megapixels': 0.4
             'fx_candidates': 4, 'rooms': {},
             'foley_negative': 'speech, talking, voice, singing, music, narration, static, hiss, white noise, crackle',
             'style': 'Cinematic trailer look, realistic skin, natural lip sync.',
-            'loudness': -16, 'fade': 0.4}
+            'language': 'English', 'loudness': -16, 'fade': 0.4}
 
 
 # ---------------------------------------------------------------- plan
@@ -217,23 +217,43 @@ def prepare_audio(p, s, d):
 # ---------------------------------------------------------------- graph
 
 def prompt_text(p, s):
-    parts, n = [], 1
-    for cid in s['characters']:
+    """MiniMax's full-reference format. The spoken line must be in <d> with a speaker ID: with plain quotes H3 often
+    leaves the mouth shut, whatever the locked voice says."""
+    cids, n, subj, keep = s['characters'], 1, [], []
+    for i, cid in enumerate(cids, 1):
         c = p['characters'][cid]
         k = len(c['refs'])
-        pics = ', '.join(f'<Picture {i}>' for i in range(n, n + k))
+        pics = ', '.join(f'<Picture {x}>' for x in range(n, n + k))
         same = ' (the same person from different angles)' if k > 1 else ''
         desc = f", {c['description']}" if c.get('description') else ''
-        parts.append(f"{c['who'][0].upper() + c['who'][1:]} shown in {pics}{same}{desc}.")
+        subj.append(f"<Subject {i}> is {c['who']} shown in {pics}{same}{desc}.")
+        keep.append(f'<Subject {i}> (appears in [Shot 1]): fully_preserved - the face, hair and build match the pictures.')
         n += k
-    parts.append(s['scene'].strip().rstrip('.') + '.')
+    scene = s['scene'].strip().rstrip('.') + '.'
+    if len(cids) == 1:
+        scene = '<Subject 1> ' + scene
+    elif scene:
+        scene = scene[0].upper() + scene[1:]
+    shot = f'[Shot 1] {scene}'
     if s.get('line'):
-        who = p['characters'][s['speaker']]['who']
-        parts.append(f'{who[0].upper() + who[1:]} says: "{s["line"]}"')
-    elif s['sound'] == 'lock':
-        parts.append('No one speaks.')
-    parts.append(p['style'])
-    return ' '.join(parts)
+        i = cids.index(s['speaker']) + 1
+        lang = s.get('language', p['language'])
+        shot += (f' The face and mouth of <Subject {i}> are clearly visible. <Subject {i}> (S1) speaks on camera and says, '
+                 f"<d>[{lang}] {s['line'].strip()}</d> The lips and jaw of <Subject {i}> move with every word, "
+                 'and the mouth rests in the pauses.')
+    elif s['sound'] == 'lock' and cids:
+        shot += ' Nobody speaks and all lips stay closed.'
+    room = p['rooms'].get(s.get('room'), 'quiet room tone').strip().rstrip('.')
+    out = []
+    if subj:
+        out.append('subject_definitions:\n' + '\n'.join(subj))
+    out.append(f'summary:\n[reference generation] {scene}')
+    if keep:
+        out.append('retention_analysis:\n' + '\n'.join(keep))
+    out.append(f"detailed_description:\n{p['style']}\n{shot}")
+    out.append(f'overall_soundscape:\n{room[0].upper() + room[1:]}.')
+    out.append('non_diegetic_music:\nN/A')
+    return '\n\n'.join(out)
 
 
 def fx_db(p, s):
@@ -346,6 +366,12 @@ def api(p, path, data=None):
 
 
 def render(p, g):
+    """Queue a graph and wait. One retry: the first job after a model switch can run out of VRAM (dynamic VRAM)."""
+    ok, err = render_once(p, g)
+    return (ok, err) if ok or 'out of memory' not in err else render_once(p, g)
+
+
+def render_once(p, g):
     pid = api(p, '/prompt', {'prompt': g})['prompt_id']
     while True:
         time.sleep(5)
@@ -374,11 +400,8 @@ def render_shots(p, a):
             prepare_audio(p, s, d)
         g = graph(p, s, d)
         frames = g['frames']['inputs']['value']
-        for attempt in (1, 2):  # the first render after a model switch can OOM (dynamic VRAM); one retry
-            t = time.time()
-            ok, err = render(p, g)
-            if ok:
-                break
+        t = time.time()
+        ok, err = render(p, g)
         took = time.time() - t
         print(f"{time.strftime('%H:%M:%S')} {s['id']} {frames}f seed {s['seed']} "
               f"{'OK ' + os.path.basename(takes(d, s['id'])[-1]) if ok else 'FAIL ' + err} {took:.0f}s", flush=True)
@@ -609,7 +632,7 @@ def cmd_review(p, a):
         refs = {}
         sim = lambda path, cid: float(emb(path) @ refs.setdefault(cid, emb(p['characters'][cid]['voice_sample'])))  # noqa: E731
 
-    rows, report = [], {}
+    rows, report, strips = [], {}, []
     for s in p['shots']:
         if s['type'] != 'shot':
             continue
@@ -639,8 +662,12 @@ def cmd_review(p, a):
             sf.write(mix, mix_shot(p, s, d, int(frame_count(f) / FPS * SR)), SR)
             acc, said = heard(mix, s.get('line'))
             if s.get('line'):
-                r.update(words_ok=round(acc, 2), heard=said)
-                line = f'  words {acc:4.2f}  heard: {said}'
+                import h3_lips
+                lip, strip = h3_lips.lips(f, _audio16k(f"{d['input']}/{s['id']}.wav"), FPS)
+                strips.append(strip)
+                r.update(words_ok=round(acc, 2), heard=said, lip_match=None if lip is None else round(lip, 2))
+                line = (f'  words {acc:4.2f}  lips ' + ('NO FACE' if lip is None else f"{lip:4.2f}{'' if lip >= h3_lips.OK else ' MOUTH SHUT?'}")
+                        + f'  heard: {said}')
             else:  # no line: any speech here is foley murmur that got through
                 r.update(stray_speech=said)
                 line = f'  STRAY SPEECH: {said}' if said else '  no speech (ok)'
@@ -658,6 +685,11 @@ def cmd_review(p, a):
         subprocess.run(['ffmpeg', '-v', 'error', '-y', *ins, '-filter_complex',
                         f"{''.join(f'[{i}:v]' for i in range(3 * n))}concat=n={3 * n}:v=1:a=0,tile=3x{n}", '-frames:v', '1', sheet],
                        check=True)
+        if strips:
+            import cv2
+            import numpy as np
+            cv2.imwrite(f"{d['work']}/lips.jpg", np.concatenate(strips, 0))
+            rows.append(f"mouths while the voice is on (one row per spoken shot): {d['work']}/lips.jpg")
         rows.append(f'contact sheet (one row per shot, in shot order): {sheet}')
     json.dump(report, open(f"{d['work']}/review_{a.stage}.json", 'w'), indent=1)
     print('\n'.join(rows) or 'review: nothing to review yet')

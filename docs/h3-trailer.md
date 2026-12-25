@@ -70,7 +70,7 @@ $PY $T tts plan.json                  # one wav per line (Titan X, ~5-10 s per l
 $PY $T review plan.json --stage tts   # words heard (Whisper) + voice match per line; redo bad lines
 $PY $T shots plan.json                # render every shot that has no take yet (ComfyUI queue)
 $PY $T foley plan.json                # optional: new effects for the current takes, no video re-render (~40 s/shot)
-$PY $T review plan.json --stage shots # words heard in the mixed shot + contact sheet (3 frames/shot)
+$PY $T review plan.json --stage shots # words heard, lips vs voice, mouth strips + contact sheet (3 frames/shot)
 $PY $T assemble plan.json             # cut, title cards, optional music bed with ducking, loudness
 $PY $T status plan.json               # lengths, takes, which take is used
 ```
@@ -79,6 +79,8 @@ $PY $T status plan.json               # lengths, takes, which take is used
   is made again with the next seed (4 tries), and `tts` prints the seed it used.
 - **Redo a line:** change its `tts` settings or `seed`, then run `tts --only s03 --redo`. Re-render the
   shot afterwards, because its length and lip sync follow the line.
+- **Lips:** `review --stage shots` compares lip opening with the voice (`lips`) and writes `lips.jpg`, the mouth while
+  the voice is on. `MOUTH SHUT?` (under 0.25) means look at the strip; if the mouth is shut, re-roll the shot.
 - **New sound only:** change `foley` (or `hits`), then run `foley --only s03`. `--redo` tries new seeds with the
   same text. The video is not touched. `shots` runs this step by itself for new takes.
 - **Levels only** (`voice_lufs`, `fx_db`, `room_db`, `loudness`): just run `assemble` again.
@@ -154,7 +156,8 @@ Paths are relative to the plan file.
 - `id`: unique, `[A-Za-z0-9_-]`.
 - `type`: `shot` (default) or `title`. Titles take `text` and `seconds`.
 - `characters` and/or `speaker`: who is in the shot. The speaker is added to `characters`.
-- `scene`: the action, framing and camera.
+- `scene`: the action, framing and camera, starting with a verb when one person is in the shot ("walks down …"). Leave the
+  spoken words out: the script writes the prompt in MiniMax's reference format, with `line` in `<d>` tags.
 - `line`: one sentence or two. It sets the shot length (≤ ~10 s; split longer lines into two shots).
 - `room`: a name from `rooms`. The background goes here, not in `foley`.
 - `foley`: the sounds of the *action* only: footsteps, ball, impacts, door. Name concrete sounds. No voices. Leave it
@@ -166,6 +169,7 @@ Paths are relative to the plan file.
   a line, and H3 may invent speech.
 - `seed`, `take`.
 - `tts`: `exaggeration` 0.25–2, `cfg`, `temperature`, `seed`.
+- `language`: language tag of the line in the prompt (default `English`, also a top-level key). The TTS is English only.
 
 ## Tips
 

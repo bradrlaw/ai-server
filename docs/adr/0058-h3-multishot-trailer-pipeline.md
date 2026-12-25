@@ -56,6 +56,10 @@ similarity is WavLM-sv cosine against the real voice:
     training. Bounces of a dribbled ball in one shot (12 seeds): F1 within 0.1 s 0.87, against 0.70 stock (6 seeds).
   - *Footsteps with the feet out of frame* stay random with any sampler (F1 0.34). They are placed on the head bob
     of the walk instead. Applied only when the bob is regular; otherwise the plan can give `hits`.
+- **Prompt format:** MiniMax's full-reference sections, with the line as `<Subject 1> (S1) ... says, <d>[English] ...</d>`.
+  `<d>` is a dedicated token in H3's tokenizer. With the line in plain quotes, both clips of a two-clip hallway test
+  played the locked voice over a shut mouth (lip/voice correlation 0.07). Same seeds, new format: 0.50, and visibly
+  speaking. Earlier quoted takes did speak, so quotes fail only sometimes. `review` now measures it (`scripts/h3_lips.py`).
 - **Room tone:** noise shaped by the median spectrum of an MMAudio recording of the place, one unbroken tone per room.
   Using recordings directly brings swells, a loop point and a jump at every cut.
 - **Per-shot UI workflow:** saved locally in ComfyUI (`h3trailer/h3_trailer_shot`), with titled INPUT
