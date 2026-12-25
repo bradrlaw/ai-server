@@ -17,8 +17,9 @@ Run with the ComfyUI venv (it has faster-whisper, WavLM and soundfile for `revie
 Every voiced shot gets its own TTS line (ChatterBox on the Titan X, scripts/tts_clone.py). The line is padded to an
 H3 length (5 + 17k frames at 24 fps) and locked into the shot's audio latent, so H3 lip-syncs to it and cannot
 change the voice. Shots without a line are locked to silence, so H3 never invents speech. MMAudio then generates
-foley from the rendered frames; Demucs strips the speech-like murmur MMAudio makes from moving lips
-(AudioRemoveVoices node), and the rest is set to a loudness under the voice and mixed in. See docs/h3-trailer.md for the plan format.
+foley from the rendered frames with the faces blacked out (MaskFacesForFoley: lips make it generate murmur
+instead of footsteps); Demucs strips any murmur left (AudioRemoveVoices, also an 80 Hz high-pass), and the
+rest is set to a loudness under the voice and mixed in. See docs/h3-trailer.md for the plan format.
 """
 import argparse, glob, json, math, os, re, shutil, subprocess, sys, time, urllib.request, wave, zlib
 
@@ -313,10 +314,12 @@ def graph(p, s, d):
         g['foley'] = {'class_type': 'MMAudioSampler', 'inputs': {
             'mmaudio_model': ['mm', 0], 'feature_utils': ['mmfu', 0], 'duration': frames / FPS, 'steps': 25,
             'cfg': 4.5, 'seed': int(s['seed']), 'prompt': s['foley'], 'negative_prompt': p['foley_negative'],
-            'mask_away_clip': False, 'force_offload': True, 'images': ['dec', 0]}}
-        # MMAudio turns moving lips into speech-like murmur: strip voices, then set the effects level
+            'mask_away_clip': False, 'force_offload': True, 'images': ['faces', 0]}}
+        # MMAudio turns moving lips into speech-like murmur (and then skips the other sounds): it sees the frames
+        # with faces blacked out, voices left are stripped, then the effects level is set
+        g['faces'] = {'class_type': 'MaskFacesForFoley', 'inputs': {'images': ['dec', 0], 'confidence': 0.3, 'expand': 1.5}}
         g['novoice'] = {'class_type': 'AudioRemoveVoices', 'inputs': {
-            'audio': ['foley', 0], 'model': 'htdemucs', 'unload_after': True, 'max_gain_db': 12.0,
+            'audio': ['foley', 0], 'model': 'htdemucs', 'unload_after': True, 'max_gain_db': 12.0, 'highpass_hz': 80.0,
             'target_lufs': float(s.get('foley_lufs', p['foley_lufs'] if s.get('line') else p['foley_lufs_no_line']))}}
         g['mix'] = {'class_type': 'AudioMerge', 'inputs': {
             'audio1': [audio, 0], 'audio2': ['novoice', 0], 'merge_method': 'add'}}
@@ -375,13 +378,14 @@ def foley_graph(p, s, d, take):
     frames = int(subprocess.run(['ffprobe', '-v', 'error', '-count_packets', '-select_streams', 'v:0', '-show_entries',
                                  'stream=nb_read_packets', '-of', 'csv=p=0', take], capture_output=True, text=True).stdout.strip())
     g = graph(p, s, d)
-    keep = {'avae', 'voicevol', 'mm', 'mmfu', 'foley', 'novoice', 'mix', 'vid', 'save', 'frames'}
+    keep = {'avae', 'voicevol', 'mm', 'mmfu', 'faces', 'foley', 'novoice', 'mix', 'vid', 'save', 'frames'}
     g = {k: v for k, v in g.items() if k in keep}
     g['lv'] = {'class_type': 'LoadVideo', 'inputs': {'file': f"{d['rel']}/take_{os.path.basename(take)}"}}
     g['comp'] = {'class_type': 'GetVideoComponents', 'inputs': {'video': ['lv', 0]}}
     g['voice'] = {'class_type': 'LoadAudio', 'inputs': {'audio': f"{d['rel']}/{s['id']}.wav"}}
     g['voicevol']['inputs']['audio'] = ['voice', 0]
-    g['foley']['inputs'].update(images=['comp', 0], duration=frames / FPS)
+    g['faces']['inputs']['images'] = ['comp', 0]
+    g['foley']['inputs']['duration'] = frames / FPS
     g['vid']['inputs']['images'] = ['comp', 0]
     g.pop('avae'); g.pop('frames')
     return g

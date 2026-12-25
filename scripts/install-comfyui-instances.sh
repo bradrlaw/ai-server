@@ -19,7 +19,7 @@ if [[ $EUID -ne 0 ]]; then
 fi
 
 echo "==> Sanity checks"
-for f in comfyui-open.service comfyui-secure.service comfyui-secure-extra-paths.yaml comfyui-free-gpu-node.py comfyui-minimax-h3-fp16-node.py comfyui-qwen-image-fp16-node.py comfyui-audio-remove-voices-node.py; do
+for f in comfyui-open.service comfyui-secure.service comfyui-secure-extra-paths.yaml comfyui-free-gpu-node.py comfyui-minimax-h3-fp16-node.py comfyui-qwen-image-fp16-node.py comfyui-foley-node.py; do
   [[ -f "$SRC/$f" ]] || { echo "missing $SRC/$f" >&2; exit 1; }
 done
 # Both units run ComfyUI 0.48 from this venv (ADR-0041); venvs/comfyui is the
@@ -49,8 +49,9 @@ install -m 0644 -o brad -g brad "$SRC/comfyui-minimax-h3-fp16-node.py" "$COMFY/c
 echo "==> Installing the Qwen-Image fp16 fix (custom node; active only with --fp16-unet)"
 install -m 0644 -o brad -g brad "$SRC/comfyui-qwen-image-fp16-node.py" "$COMFY/custom_nodes/qwen_image_fp16_fix.py"
 
-echo "==> Installing Audio Remove Voices (Demucs; strips MMAudio's speech-like murmur from foley, ADR-0058)"
-install -m 0644 -o brad -g brad "$SRC/comfyui-audio-remove-voices-node.py" "$COMFY/custom_nodes/audio_remove_voices.py"
+echo "==> Installing the foley nodes (Mask Faces For Foley + Audio Remove Voices; MMAudio under dialogue, ADR-0058)"
+install -m 0644 -o brad -g brad "$SRC/comfyui-foley-node.py" "$COMFY/custom_nodes/foley_nodes.py"
+rm -f "$COMFY/custom_nodes/audio_remove_voices.py"  # old name of foley_nodes.py; both would register AudioRemoveVoices
 
 echo "==> Stopping & disabling the old single-instance comfyui.service (if present)"
 systemctl stop    comfyui.service 2>/dev/null || true

@@ -12,9 +12,13 @@ reference-to-video. Characters and voices stay consistent from shot to shot beca
 - **Silence:** shots without a line are locked to silence, so H3 never invents speech.
 - **Sound effects:** locking replaces all of H3's own audio. MMAudio adds foley from the rendered frames.
   MMAudio also turns moving lips into speech-like murmur, which sounds like an echo or a second speaker,
-  and its negative prompt doesn't stop it. So the foley goes through **Audio Remove Voices**
-  (`scripts/comfyui-audio-remove-voices-node.py`, Demucs, about 3 s per shot). That node also sets the
-  remaining effects to a target loudness, with the gain capped at +12 dB. The result is mixed under the voice.
+  and its negative prompt doesn't stop it. While a face talks it makes *only* murmur: footsteps started
+  after the last word. Two nodes in `scripts/comfyui-foley-node.py` fix this:
+  - **Mask Faces For Foley** blacks out faces (face_yolov8m, box ×1.5) in the frames MMAudio sees. The
+    rendered video keeps its faces. About 10 s per shot on CPU, less on the GPU.
+  - **Audio Remove Voices** (Demucs, about 3 s per shot) drops any voice that gets through. It also cuts
+    rumble and hum below 80 Hz, then sets the effects to a target loudness with the gain capped at +12 dB.
+  The result is mixed under the voice.
 
 Measured in the pilot (WavLM speaker similarity, 1.0 = identical):
 
@@ -28,7 +32,7 @@ Measured in the pilot (WavLM speaker similarity, 1.0 = identical):
 
 | Piece | Where |
 |---|---|
-| ComfyUI nodes | geiru_cutting_room (audio lock), ComfyUI-MMAudio, Audio Remove Voices (`custom_nodes/audio_remove_voices.py`), core H3 nodes |
+| ComfyUI nodes | geiru_cutting_room (audio lock), ComfyUI-MMAudio, Mask Faces For Foley + Audio Remove Voices (`custom_nodes/foley_nodes.py`, needs ultralytics + `models/ultralytics/bbox/face_yolov8m.pt`), core H3 nodes |
 | H3 models | `minimax_h3_ref2va_pruned_int8_convrot`, `qwen3vl_32b_minimax_h3_nvfp4_awq` text encoder, video int8 / audio fp32 VAEs |
 | Speed LoRAs | `h3/minimax_h3_ref2v_turbo_8step_v1.0_768p_…rank_64_bf16` (default) or `…turbo_4step_v0.1…` |
 | TTS | venv `venvs/tts-chatterbox` (torch 2.6 cu124, runs on the Titan X sm_52); weights `comfyui/models/TTS/chatterbox/English/` |
@@ -143,6 +147,7 @@ Paths are relative to the plan file.
 - `line`: one sentence or two. It sets the shot length (≤ ~10 s; split longer lines into two shots).
 - `foley`: sounds for MMAudio: footsteps, room tone, wind, impacts. Leave it out for a dry voice. **No
   voices** ("chatter", "crowd talking", "people laughing"): they are removed anyway and only leave artifacts.
+  Name concrete sounds; "ambience" alone mostly gives low hum.
 - `seconds` or `frames`: length of shots without a line. Frames snap up to 5 + 17k.
 - `sound`: `lock` (default) or `native`. `native` lets H3 make its own sound. Only for shots without
   a line, and H3 may invent speech.

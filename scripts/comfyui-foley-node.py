@@ -1,11 +1,18 @@
 """
-audio_remove_voices - ComfyUI node: strip voices from an AUDIO with Demucs, keep everything else.
+foley_nodes - ComfyUI nodes that make MMAudio foley usable under dialogue (docs/h3-trailer.md, ADR-0058).
 
-Why: MMAudio (video-to-audio foley) turns moving lips into speech-like murmur, even with "speech"
-in its negative prompt. Under a locked dialogue line that sounds like an echo or a second
-speaker, and in shots without dialogue like clipped words (docs/h3-trailer.md, ADR-0058).
-Running the foley through this node before mixing keeps the footsteps, room tone and impacts
-and drops the voices.
+Why: MMAudio (video-to-audio) turns moving lips into speech-like murmur, even with "speech" in
+its negative prompt. While a face talks it makes murmur *instead of* the other sounds (footsteps
+only started once the mouth closed). Under a locked dialogue line that sounds like an echo or a
+second speaker, and in shots without dialogue like clipped words.
+
+- Mask Faces For Foley: blacks out faces (face_yolov8m) in the frames MMAudio sees, so it follows
+  the body and the scene. The rendered video is not touched.
+- Audio Remove Voices: Demucs keeps every stem but vocals, so murmur that still gets through is dropped.
+  It also high-passes the rest (rumble/hum that "ambience" prompts and the separation leave) and sets
+  its loudness.
+
+Audio Remove Voices:
 
 Outputs: `no_voices` (sum of every Demucs stem except vocals) and `voices` (the removed part,
 for checking). Same length, sample rate and channel count as the input. Optional `target_lufs`
@@ -13,8 +20,10 @@ sets the loudness of `no_voices` (BS.1770, pyloudnorm). The gain is capped by `m
 near-silence is not pumped up into Demucs artifacts, and the peak is kept under -1 dBFS.
 Needs the `demucs` package in the ComfyUI venv. The weights come from the Hugging Face cache
 (adefossez/HTDemucs, downloaded on first use).
-Installed to comfyui/custom_nodes/audio_remove_voices.py by scripts/install-comfyui-instances.sh.
+Mask Faces For Foley needs ultralytics and comfyui/models/ultralytics/bbox/face_yolov8m.pt.
+Installed to comfyui/custom_nodes/foley_nodes.py by scripts/install-comfyui-instances.sh.
 """
+import os
 import torch
 
 MODELS = ["htdemucs", "htdemucs_ft"]
@@ -107,9 +116,11 @@ class AudioRemoveVoices:
                                                  "about -34 keeps effects under a line, -26 for shots without one."}),
             "max_gain_db": ("FLOAT", {"default": 12.0, "min": 0.0, "max": 40.0, "step": 0.5,
                                       "tooltip": "Most the level may go up, so near-silence isn't amplified into artifacts."}),
+            "highpass_hz": ("FLOAT", {"default": 80.0, "min": 0.0, "max": 400.0, "step": 5.0,
+                                      "tooltip": "Cut rumble/hum below this (24 dB/oct) before the level is set. 0 = off."}),
         }}
 
-    def run(self, audio, model, unload_after, target_lufs=0.0, max_gain_db=12.0):
+    def run(self, audio, model, unload_after, target_lufs=0.0, max_gain_db=12.0, highpass_hz=80.0):
         import comfy.model_management as mm
         dev = mm.get_torch_device()
         try:
@@ -121,10 +132,64 @@ class AudioRemoveVoices:
                 _cache.clear()
                 mm.soft_empty_cache()
         sr = audio["sample_rate"]
+        if highpass_hz > 0:
+            import torchaudio
+            for _ in range(2):
+                rest = torchaudio.functional.highpass_biquad(rest, int(sr), float(highpass_hz))
         if target_lufs < 0:
             rest = set_loudness(rest, int(sr), target_lufs, max_gain_db)
         return ({"waveform": rest, "sample_rate": sr}, {"waveform": voc, "sample_rate": sr})
 
 
-NODE_CLASS_MAPPINGS = {"AudioRemoveVoices": AudioRemoveVoices}
-NODE_DISPLAY_NAME_MAPPINGS = {"AudioRemoveVoices": "Audio Remove Voices (Demucs)"}
+FACE_MODEL = "face_yolov8m.pt"
+_face = {}
+
+
+def _face_model():
+    if "m" not in _face:
+        import folder_paths
+        from ultralytics import YOLO
+        _face["m"] = YOLO(os.path.join(folder_paths.models_dir, "ultralytics", "bbox", FACE_MODEL))
+    return _face["m"]
+
+
+class MaskFacesForFoley:
+    CATEGORY = "audio"
+    RETURN_TYPES = ("IMAGE", "INT")
+    RETURN_NAMES = ("images", "faces_found")
+    FUNCTION = "run"
+    DESCRIPTION = ("Blacks out faces in frames meant for MMAudio, so it makes the sounds of the action (footsteps, "
+                   "impacts) instead of speech-like murmur from moving lips. Feed only MMAudio with it, not the video.")
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {
+            "images": ("IMAGE",),
+            "confidence": ("FLOAT", {"default": 0.3, "min": 0.05, "max": 0.95, "step": 0.05}),
+            "expand": ("FLOAT", {"default": 1.5, "min": 1.0, "max": 3.0, "step": 0.1,
+                                 "tooltip": "Box size relative to the detected face (covers the chin and jaw)."}),
+        }}
+
+    def run(self, images, confidence, expand):
+        import comfy.model_management as mm
+        model = _face_model()
+        dev = mm.get_torch_device()
+        out = images.clone()
+        n, h, w = images.shape[0], images.shape[1], images.shape[2]
+        found = 0
+        for i in range(0, n, 16):
+            batch = (images[i:i + 16, :, :, [2, 1, 0]].clamp(0, 1) * 255).byte().cpu().numpy()  # RGB -> BGR uint8
+            res = model.predict(list(batch), conf=confidence, verbose=False, device=dev)
+            for j, r in enumerate(res):
+                for x0, y0, x1, y1 in r.boxes.xyxy.cpu().tolist():
+                    cx, cy, bw, bh = (x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) * expand, (y1 - y0) * expand
+                    out[i + j, max(0, int(cy - bh / 2)):min(h, int(cy + bh / 2)), max(0, int(cx - bw / 2)):min(w, int(cx + bw / 2)), :] = 0
+                    found += 1
+        mm.soft_empty_cache()
+        print(f"[MaskFacesForFoley] {n} frames, {found} face boxes masked")
+        return (out, found)
+
+
+NODE_CLASS_MAPPINGS = {"AudioRemoveVoices": AudioRemoveVoices, "MaskFacesForFoley": MaskFacesForFoley}
+NODE_DISPLAY_NAME_MAPPINGS = {"AudioRemoveVoices": "Audio Remove Voices (Demucs)",
+                              "MaskFacesForFoley": "Mask Faces For Foley"}

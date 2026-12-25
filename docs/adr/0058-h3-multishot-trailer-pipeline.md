@@ -49,7 +49,13 @@ similarity is WavLM-sv cosine against the real voice:
   - A stronger negative prompt didn't help. Neither did dropping the image features (`mask_away_clip`).
     Text-only foley still left 46% voice and loses sync.
   - So foley goes through a new local node, Audio Remove Voices
-    (`scripts/comfyui-audio-remove-voices-node.py`, Demucs htdemucs, ~3 s per shot). It keeps all stems except vocals.
+    (`scripts/comfyui-foley-node.py`, Demucs htdemucs, ~3 s per shot). It keeps all stems except vocals.
+  - Removing the voice did not bring back the other sounds. In the hallway shot MMAudio made only voice while
+    the lips moved; the footsteps started after the last word (-65 to -72 dB before, about -40 after).
+    With the faces blacked out in MMAudio's frames (face_yolov8m, box ×1.5; node Mask Faces For Foley in the
+    same file) the footsteps ran the whole clip and the voice stem fell to about -83 dB. The video keeps its faces.
+  - The "buzz" left after a line was almost all below 200 Hz (hum from the "ambience" prompt plus separation
+    leftovers). Audio Remove Voices high-passes the effects at 80 Hz (24 dB/oct); footsteps stay.
   - The node then sets the effects loudness: -34 LUFS under a line (lines sit near -21) and -26 LUFS
     without one. The gain is capped at +12 dB, so near-silence is not amplified into artifacts.
 - **Per-shot UI workflow:** saved locally in ComfyUI (`h3trailer/h3_trailer_shot`), with titled INPUT
