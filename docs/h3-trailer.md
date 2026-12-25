@@ -22,6 +22,8 @@ reference-to-video. Characters and voices stay consistent from shot to shot beca
     (one step per bob). `hits` in the shot sets the times by hand for anything else.
 - **Room tone:** each entry in `rooms` becomes one steady tone, shaped like an MMAudio recording of that place. It
   runs unbroken across consecutive shots in the same room.
+- **Longer takes:** a shot with `continues` picks up the last frames of the shot before it (Geiru Context), so both
+  play as one unbroken take. See [Longer takes](#longer-takes).
 - **Constant gains only.** Demucs separation, a bed limiter and single-pass loudnorm were all tried and removed:
   each made a quiet background swell and pump.
 
@@ -41,6 +43,8 @@ Measured in the pilot (WavLM speaker similarity, 1.0 = identical):
 | H3 models | `minimax_h3_ref2va_pruned_int8_convrot`, `qwen3vl_32b_minimax_h3_nvfp4_awq` text encoder, video int8 / audio fp32 VAEs |
 | Speed LoRAs | `h3/minimax_h3_ref2v_turbo_8step_v1.0_768p_…rank_64_bf16` (default) or `…turbo_4step_v0.1…` |
 | TTS | venv `venvs/tts-chatterbox` (torch 2.6 cu124, runs on the Titan X sm_52); weights `comfyui/models/TTS/chatterbox/English/` |
+| Longer takes | geiru_context_suite (Geiru Context, Context Trim, save/load latent) |
+| Music (optional) | ACE-Step 1.5: `models/checkpoints/ace_step_1.5_turbo_aio.safetensors` (10 GB, Comfy-Org/ace_step_1.5_ComfyUI_files) |
 | Review | `venvs/comfyui-048` (faster-whisper large-v3, WavLM `models/audio/wavlm-base-plus-sv`) |
 
 Run the driver with `venvs/comfyui-048/bin/python`. It calls the TTS venv itself.
@@ -68,15 +72,18 @@ PY=/srv/ai/venvs/comfyui-048/bin/python; T=/srv/ai/scripts/h3_trailer.py
 $PY $T init plan.json                 # validate, copy refs to ComfyUI input, show the shot table
 $PY $T tts plan.json                  # one wav per line (Titan X, ~5-10 s per line after a ~30 s load)
 $PY $T review plan.json --stage tts   # words heard (Whisper) + voice match per line; redo bad lines
-$PY $T shots plan.json                # render every shot that has no take yet (ComfyUI queue)
+$PY $T shots plan.json                # render every shot that has no take yet (--both: on both V100s at once)
 $PY $T foley plan.json                # optional: new effects for the current takes, no video re-render (~40 s/shot)
 $PY $T review plan.json --stage shots # words heard, lips vs voice, mouth strips + contact sheet (3 frames/shot)
-$PY $T assemble plan.json             # cut, title cards, optional music bed with ducking, loudness
+$PY $T music plan.json                # optional: make the score from music.prompt
+$PY $T assemble plan.json             # cut, title cards, end card, music, loudness
 $PY $T status plan.json               # lengths, takes, which take is used
 ```
 
 - **Dead gaps:** ChatterBox sometimes stops for seconds in the middle of a line. A take with a pause over 1 s
-  is made again with the next seed (4 tries), and `tts` prints the seed it used.
+  is made again with the next seed (4 tries), and `tts` prints the seed it used. Silence after a line is cut off.
+- **Both cards:** `shots --both` also uses comfyui-secure (idx2), so `coding` and `chat` are both offline meanwhile.
+  Results are moved back to the plan's own folders. Only for plans on `open`.
 - **Redo a line:** change its `tts` settings or `seed`, then run `tts --only s03 --redo`. Re-render the
   shot afterwards, because its length and lip sync follow the line.
 - **Lips:** `review --stage shots` compares lip opening with the voice (`lips`) and writes `lips.jpg`, the mouth while
@@ -119,7 +126,7 @@ Final files are visible in the ComfyUI UI and filebrowser.
     {"id": "s02", "characters": ["hero"], "scene": "runs up stadium stairs at dawn, wide shot",
      "seconds": 3, "room": "stadium", "foley": "running footsteps on concrete"}
   ],
-  "music": {"file": "music/bed.mp3", "db": -16, "duck": true}
+  "music": {"prompt": "sparse piano, slow build, deep drums, no vocals", "bpm": 84, "key": "D minor", "until": "s02"}
 }
 ```
 
@@ -144,17 +151,30 @@ Paths are relative to the plan file.
 | `loudness` | `-16` | Final LUFS (one constant gain plus a peak limiter) |
 | `fade` | `0.4` | Fade in/out of the whole cut |
 
+**Music** (`music`, optional): a `file`, or a `prompt` for the `music` command.
+- For `prompt`: `bpm`, `key`, `seed` and `structure` (section tags such as `[Intro - piano]`). `candidates` (4) takes are
+  made and the one with the fewest near-silent seconds and no singing is kept.
+- `until`: id of the part where the music stops (after a `fade_out` of 1 s). Default: the end of the cut.
+- `lufs` (-30) sets its level, `duck_db` (-7) how far it drops around lines. The drop is one steady step per line or
+  group of lines, not a compressor, so the music doesn't pump.
+
 **Character fields:**
 - `who`: how the prompt names them ("the man", "the young woman").
 - `description`: wardrobe and look. Repeat it to keep outfits consistent.
-- `refs`: 1–6 photos. Varied angles, face clearly visible.
+- `refs`: 1–6 photos. Varied angles, face clearly visible. Crop them to head and shoulders: logos on clothes and
+  striking backgrounds in the photos turn up in the shots.
 - `voice_sample`: 5–15 s of clean speech from one speaker, no music. Run Demucs first if needed.
 - `lora`: a path under `comfyui/models/loras/`, plus `lora_strength`.
 - `tts`: defaults for that voice.
 
 **Shot fields:**
 - `id`: unique, `[A-Za-z0-9_-]`.
-- `type`: `shot` (default) or `title`. Titles take `text` and `seconds`.
+- `type`: `shot` (default) or `title`. Titles take `text` (`\n` for more lines), an optional smaller `sub`, and `seconds`.
+- `continues`: `true` makes this shot pick up where the previous one ends ([Longer takes](#longer-takes)).
+- `voiceover`: `true` when the line is heard but nobody on screen says it. The `speaker` is then not added to
+  `characters`, so the shot can show a place, or the character doing something else.
+- `end`: `{"fade": 1.5, "text": "COMING SOON", "hold": 3}`. The shot fades to black while the text comes up, and the text
+  stays for `hold` seconds. Meant for the last shot.
 - `characters` and/or `speaker`: who is in the shot. The speaker is added to `characters`.
 - `scene`: the action, framing and camera, starting with a verb when one person is in the shot ("walks down …"). Leave the
   spoken words out: the script writes the prompt in MiniMax's reference format, with `line` in `<d>` tags.
@@ -164,17 +184,40 @@ Paths are relative to the plan file.
   out if nothing visible makes a sound.
 - `hits`: seconds at which the sounds must land, e.g. `[0.4, 1.0, 1.65]`. Only needed when `foley` reports `TIMING
   UNSURE`. `false` turns off head-bob placement for footsteps.
-- `seconds` or `frames`: length of shots without a line. Frames snap up to 5 + 17k.
+- `seconds` or `frames`: length of shots without a line. With a line, `seconds` is a minimum. Frames snap up to 5 + 17k.
 - `sound`: `lock` (default) or `native`. `native` lets H3 make its own sound. Only for shots without
   a line, and H3 may invent speech.
 - `seed`, `take`.
 - `tts`: `exaggeration` 0.25–2, `cfg`, `temperature`, `seed`.
 - `language`: language tag of the line in the prompt (default `English`, also a top-level key). The TTS is English only.
 
+## Longer takes
+
+One H3 clip is at most ~10 s. For a longer unbroken shot, give the next one `"continues": true`:
+
+```json
+{"id": "a1", "speaker": "hero", "scene": "walks down a hallway toward the camera, tracking shot",
+ "line": "So I stopped asking.", "room": "hallway", "foley": "footsteps on tile floor"},
+{"id": "a2", "continues": true, "speaker": "hero", "line": "And I started working."}
+```
+
+- **How it joins:** 39 frames overlap. The new clip starts from the last 22 frames that are kept of the clip before;
+  that clip's final 17 frames are thrown away. The driver renders the extra frames and trims them off again.
+- **Scene and characters** are taken over unless the shot sets its own. Describe the action as already going on
+  ("keeps walking"), in the same place and framing.
+- **Sounds and room** go on the first shot only (`foley`, `hits`, `room`, `fx_db`). The effects are made once over the whole
+  take, so footsteps run through the joins.
+- **Lines** never cross a join: each shot keeps its own line and the pauses around it.
+- **Re-rolling** a shot makes the shots after it in the same take outdated. `status` says so, and `shots` renders them again.
+- **Not possible** after a title card, or with `sound: native`.
+- Tested with two and three clips (10.8 s). Longer chains may drift in colour or likeness.
+
 ## Tips
 
 - One speaker per shot. Two characters can share a shot, but only the `speaker`'s line is locked.
 - Write lines as complete sentences. Lines stitched from fragments of other audio sound like nonsense.
+- H3 likes to add brand marks to sportswear. "Unbranded" in the prompt did not stop it; tight framing hides them.
+- Lips are hard to read on a dark or small face. For lines, ask for light on the face and a close-up.
 - Keep wardrobe in `description` and use the same refs every time. Outfits can still drift between
   shots; re-roll the seed when they do.
 - Faces melt when the head is small in the frame. Prefer medium and close shots for characters, and

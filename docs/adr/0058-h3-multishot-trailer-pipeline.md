@@ -27,7 +27,7 @@ similarity is WavLM-sv cosine against the real voice:
 ## Decision
 - **Pipeline:** `scripts/h3_trailer.py` runs it from a JSON plan, documented in `docs/h3-trailer.md`:
   script → voice-clone TTS per line → one ComfyUI shot per line with the line locked → MMAudio effects
-  from the rendered frames → cut with title cards, one room tone per place, an optional ducked music bed and a
+  from the rendered frames → cut with title cards, one room tone per place, an optional score and a
   constant final gain. Review uses Whisper (words heard) and WavLM (voice match), and
   makes a contact sheet. Shots re-roll as numbered takes.
 - **Voice lock:** core `MiniMaxH3ReferenceToVideo` LATENT + `GeiruAudioSplitter` audio_latent (mask 0)
@@ -60,6 +60,13 @@ similarity is WavLM-sv cosine against the real voice:
   `<d>` is a dedicated token in H3's tokenizer. With the line in plain quotes, both clips of a two-clip hallway test
   played the locked voice over a shut mouth (lip/voice correlation 0.07). Same seeds, new format: 0.50, and visibly
   speaking. Earlier quoted takes did speak, so quotes fail only sometimes. `review` now measures it (`scripts/h3_lips.py`).
+- **Longer takes** (`continues`): Geiru Context (`H3ClownContextExperimental`) after the voice lock, so the lock's audio mask
+  survives, with 39 frames of overlap: 22 held, 17 thrown away. The earlier clip's latent is saved per take, and a new take
+  of it marks the later clips as outdated. Lines never cross a join. Effects are made once over the joined video.
+  Frame change at the joins of a three-clip take was 9.1 and 9.6, against 9.1 and 10.2 nearby. Without the hold it was 36.7.
+- **Music** (optional): ACE-Step 1.5 on core ComfyUI nodes, computed in fp32 (fp16, the V100 default, gives NaN), best of
+  four takes, with one steady step down around each line. This replaced
+  the sidechain compressor, whose level followed every syllable.
 - **Room tone:** noise shaped by the median spectrum of an MMAudio recording of the place, one unbroken tone per room.
   Using recordings directly brings swells, a loop point and a jump at every cut.
 - **Per-shot UI workflow:** saved locally in ComfyUI (`h3trailer/h3_trailer_shot`), with titled INPUT
@@ -80,7 +87,7 @@ similarity is WavLM-sv cosine against the real voice:
 - Negative: the effects chain was tuned by ear and measurement on three shots of one character. Shots with several
   people, running or other actions are untested.
 - Follow-ups:
-  - Chained context (geiru_context_suite, Keystone) for continuous shots longer than one H3 window.
+  - Drift protection (Keystone) if takes of more than three clips lose colour or likeness.
   - Multi-speaker shots.
   - ChatterBox voice conversion of real recordings, as an alternative to TTS.
 

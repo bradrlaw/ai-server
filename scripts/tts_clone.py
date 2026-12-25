@@ -24,13 +24,29 @@ OUT_SR = 44100
 TRIES = 4
 
 
-def longest_gap(wav, sr):
-    """Longest pause in seconds between the first and last sound (35 dB under the loudest 20 ms counts as silence)."""
+def sounds(wav, sr):
+    """Indices of the 20 ms blocks with sound in them (less than 35 dB under the loudest block)."""
     n = sr // 50
     x = wav.mean(0)
     rms = x[:len(x) // n * n].reshape(-1, n).pow(2).mean(1).sqrt()
-    loud = (rms > rms.max() * 10 ** (-35 / 20)).nonzero().flatten()
-    return float((loud.diff() - 1).max()) * n / sr if len(loud) > 1 else 0.0
+    return (rms > rms.max() * 10 ** (-35 / 20)).nonzero().flatten()
+
+
+def longest_gap(wav, sr):
+    """Longest pause in seconds between the first and last sound."""
+    loud = sounds(wav, sr)
+    return float((loud.diff() - 1).max()) / 50 if len(loud) > 1 else 0.0
+
+
+def trim(wav, sr):
+    """Cut dead air off both ends. ChatterBox can add seconds of it, and the line's length sets the shot's length."""
+    loud = sounds(wav, sr)
+    if not len(loud):
+        return wav
+    wav = wav[:, max(0, int((loud[0] / 50 - 0.05) * sr)):int((loud[-1] / 50 + 0.25) * sr)].clone()
+    n = min(wav.shape[-1], sr // 10)
+    wav[:, -n:] *= torch.linspace(1, 0, n)
+    return wav
 
 
 def main():
@@ -74,7 +90,7 @@ def main():
         gap, s, wav = best
         if s != seed or gap > a.max_gap:
             print(f'{jid}: seed {s} used instead of {seed}' if s != seed else f'{jid}: seed {s}', f'(longest pause {gap:.1f} s)', flush=True)
-        wav = torchaudio.functional.resample(wav.cpu().float(), tts.sr, OUT_SR)
+        wav = torchaudio.functional.resample(trim(wav.cpu().float(), tts.sr), tts.sr, OUT_SR)
         wav = wav * min(1.0, 0.89 / max(1e-6, float(wav.abs().max())))  # about -1 dBFS peak
         os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
         torchaudio.save(out, wav.repeat(2, 1) if wav.shape[0] == 1 else wav, OUT_SR)
