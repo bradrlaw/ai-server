@@ -75,6 +75,8 @@ $PY $T assemble plan.json             # cut, title cards, optional music bed wit
 $PY $T status plan.json               # lengths, takes, which take is used
 ```
 
+- **Dead gaps:** ChatterBox sometimes stops for seconds in the middle of a line. A take with a pause over 1 s
+  is made again with the next seed (4 tries), and `tts` prints the seed it used.
 - **Redo a line:** change its `tts` settings or `seed`, then run `tts --only s03 --redo`. Re-render the
   shot afterwards, because its length and lip sync follow the line.
 - **New sound only:** change `foley` (or `hits`), then run `foley --only s03`. `--redo` tries new seeds with the

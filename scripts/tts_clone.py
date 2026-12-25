@@ -9,6 +9,8 @@ One wav per line, 44.1 kHz stereo, peak-safe. Run with the tts venv:
 
 lines.json: [{"id": "s01", "text": "...", "exaggeration": 0.5, "cfg": 0.5, "temperature": 0.8, "seed": 1}, ...]
 (only id and text are required). Prints one "id <seconds>" line per file written.
+ChatterBox sometimes stops for seconds in the middle of a line. A take with a pause over --max-gap is made again
+with the next seed (4 tries), and the take with the shortest pause is kept.
 """
 import argparse, json, os, sys
 
@@ -19,6 +21,16 @@ import torch, torchaudio  # noqa: E402
 
 MODEL_DIR = '/srv/ai/comfyui/models/TTS/chatterbox/English'
 OUT_SR = 44100
+TRIES = 4
+
+
+def longest_gap(wav, sr):
+    """Longest pause in seconds between the first and last sound (35 dB under the loudest 20 ms counts as silence)."""
+    n = sr // 50
+    x = wav.mean(0)
+    rms = x[:len(x) // n * n].reshape(-1, n).pow(2).mean(1).sqrt()
+    loud = (rms > rms.max() * 10 ** (-35 / 20)).nonzero().flatten()
+    return float((loud.diff() - 1).max()) * n / sr if len(loud) > 1 else 0.0
 
 
 def main():
@@ -32,6 +44,7 @@ def main():
     ap.add_argument('--cfg', type=float, default=0.5, help='pace/adherence, lower = slower (default 0.5)')
     ap.add_argument('--temperature', type=float, default=0.8)
     ap.add_argument('--seed', type=int, default=0)
+    ap.add_argument('--max-gap', type=float, default=1.0, help='longest pause allowed inside a line, seconds (default 1.0)')
     ap.add_argument('--device', default='cuda' if torch.cuda.is_available() else 'cpu')
     a = ap.parse_args()
     if a.lines:
@@ -48,9 +61,19 @@ def main():
     tts = ChatterboxTTS.from_local(MODEL_DIR, a.device)
     tts.prepare_conditionals(a.sample, exaggeration=a.exaggeration)
     for jid, text, opt, out in jobs:
-        torch.manual_seed(int(opt.get('seed', a.seed)))
-        wav = tts.generate(text, exaggeration=float(opt.get('exaggeration', a.exaggeration)),
-                           cfg_weight=float(opt.get('cfg', a.cfg)), temperature=float(opt.get('temperature', a.temperature)))
+        seed, best = int(opt.get('seed', a.seed)), None
+        for s in range(seed, seed + TRIES):
+            torch.manual_seed(s)
+            wav = tts.generate(text, exaggeration=float(opt.get('exaggeration', a.exaggeration)),
+                               cfg_weight=float(opt.get('cfg', a.cfg)), temperature=float(opt.get('temperature', a.temperature)))
+            gap = longest_gap(wav.cpu().float(), tts.sr)
+            if best is None or gap < best[0]:
+                best = (gap, s, wav)
+            if gap <= a.max_gap:
+                break
+        gap, s, wav = best
+        if s != seed or gap > a.max_gap:
+            print(f'{jid}: seed {s} used instead of {seed}' if s != seed else f'{jid}: seed {s}', f'(longest pause {gap:.1f} s)', flush=True)
         wav = torchaudio.functional.resample(wav.cpu().float(), tts.sr, OUT_SR)
         wav = wav * min(1.0, 0.89 / max(1e-6, float(wav.abs().max())))  # about -1 dBFS peak
         os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
