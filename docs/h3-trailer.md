@@ -153,7 +153,7 @@ Paths are relative to the plan file.
 
 **Music** (`music`, optional): a `file`, or a `prompt` for the `music` command.
 - For `prompt`: `bpm`, `key`, `seed` and `structure` (section tags such as `[Intro - piano]`). `candidates` (4) takes are
-  made and the one with the fewest near-silent seconds and no singing is kept.
+  made, longer than needed. The stretch with the fewest near-silent seconds and no singing is cut out.
 - `until`: id of the part where the music stops (after a `fade_out` of 1 s). Default: the end of the cut.
 - `lufs` (-30) sets its level, `duck_db` (-7) how far it drops around lines. The drop is one steady step per line or
   group of lines, not a compressor, so the music doesn't pump.
@@ -205,6 +205,7 @@ One H3 clip is at most ~10 s. For a longer unbroken shot, give the next one `"co
   that clip's final 17 frames are thrown away. The driver renders the extra frames and trims them off again.
 - **Scene and characters** are taken over unless the shot sets its own. Describe the action as already going on
   ("keeps walking"), in the same place and framing.
+- **Framing** follows the first shot, whatever the later scenes say. For lines, start with a close-up.
 - **Sounds and room** go on the first shot only (`foley`, `hits`, `room`, `fx_db`). The effects are made once over the whole
   take, so footsteps run through the joins.
 - **Lines** never cross a join: each shot keeps its own line and the pauses around it.

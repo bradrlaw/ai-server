@@ -750,7 +750,8 @@ def cmd_music(p, a):
     d, m = dirs(p), p.get('music') or {}
     if not m.get('prompt'):
         sys.exit('music: give music.prompt (and optionally bpm, key, seed, until)')
-    sec = music_end(p, [part_frames(p, s, d) for s in p['shots']]) / FPS + 2
+    need = music_end(p, [part_frames(p, s, d) for s in p['shots']]) / FPS
+    sec = need * 1.6 + 5  # longer than needed: the best stretch is cut out, without a silent intro or an early ending
     g = {'ck': {'class_type': 'CheckpointLoaderSimple', 'inputs': {'ckpt_name': MUSIC_MODEL}},
          # ACE-Step overflows to NaN in fp16, which a V100 gets by default
          'f32': {'class_type': 'ModelComputeDtype', 'inputs': {'model': ['ck', 0], 'dtype': 'fp32'}},
@@ -776,19 +777,22 @@ def cmd_music(p, a):
         if not ok:
             sys.exit(f'music failed: {err}')
         f = sorted(glob.glob(f"{d['output']}/score_{seed}_*.flac"))[-1]
-        r = snd.score_music(snd.read(f)[:round((sec - 2) * SR)])
-        got.append((r['cost'], seed, f))
+        m = snd.read(f)
+        tries = [(x, snd.score_music(m[x * SR:round((x + need) * SR)], speech=False)) for x in range(int(len(m) / SR - need) + 1)]
+        at = min(tries, key=lambda x: x[1]['cost'])[0]
+        r = dict(snd.score_music(m[at * SR:round((at + need) * SR)]), start=at)
+        got.append((r['cost'], seed, f, at))
         print(f"    seed {seed}: " + ' '.join(f'{k} {v}' for k, v in r.items()), flush=True)
-    cost, seed, f = min(got)
+    cost, seed, f, at = min(got)
     if cost >= 1000:
         sys.exit('music: no take has sound')
     n = len(glob.glob(f"{d['output']}/music_*.flac")) + 1
     keep = f"{d['output']}/music_{n:05d}.flac"
-    shutil.move(f, keep)
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-ss', str(at), '-i', f, '-t', f'{need:.3f}',
+                    '-af', f"afade=t=in:d={1.0 if at else 0.02}", keep], check=True)
     for x in got:
-        if os.path.isfile(x[2]):
-            os.remove(x[2])
-    print(f"music: {keep} ({sec:.0f} s, seed {seed})")
+        os.remove(x[2])
+    print(f"music: {keep} ({need:.0f} s, seed {seed})")
 
 
 def music_file(p, d):

@@ -161,13 +161,13 @@ def score_room(raw):
     return r
 
 
-def score_music(m):
+def score_music(m, speech=True):
     """Quality of one score. A take can come out near-silent for many seconds, end long before the cut does, or sing.
     gaps: seconds more than 20 dB under its loud parts. NaN is saved as a constant, so no variation means no sound."""
     if m.std() < 1e-3:
         return {'gaps': 0.0, 'speech': 0.0, 'cost': 1000.0}
     e = env(m, 1.0)
-    r = {'gaps': float((e < np.percentile(e, 90) - 20).sum()), 'speech': round(speech_seconds(m), 1)}
+    r = {'gaps': float((e < np.percentile(e, 90) - 20).sum()), 'speech': round(speech_seconds(m), 1) if speech else 0.0}
     r['cost'] = round(r['gaps'] + 3 * r['speech'], 1)
     return r
 
