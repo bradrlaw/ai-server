@@ -74,7 +74,8 @@ Move the main tree to **v0.48.2**. Stage and test it first, alongside production
 - Positive: upstream H3 audio dual-schedule sampling (#15243), current LoRA/node support, and
   the H3 fp16 fix is now in git instead of only in the gitignored tree.
 - Negative: 0.48 migrates the instance SQLite DBs on first start. A rollback needs the
-  pre-swap copies in `/srv/ai/backups/comfyui-v0.30.1-20261211/db-pre-swap/`.
+  pre-swap copies in `/srv/ai/backups/comfyui-v0.30.1-20261211/db-pre-swap/`. (Since 2026-12-25 `/srv/ai/backups`
+  is a link to `storage-bulk/backups`; the paths in `RESTORE.txt` still work.)
 - Negative: two ComfyUI venvs to keep in step (048 for the main tree, comfyui-qwen). The old
   `venvs/comfyui` remains the default interpreter for some analysis/bench scripts (numpy/scipy)
   and the pxq NCCL paths.
