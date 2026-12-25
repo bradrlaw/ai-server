@@ -9,8 +9,8 @@ second speaker, and in shots without dialogue like clipped words.
 - Mask Faces For Foley: blacks out faces (face_yolov8m) in the frames MMAudio sees, so it follows
   the body and the scene. The rendered video is not touched.
 - Audio Remove Voices: Demucs keeps every stem but vocals, so murmur that still gets through is dropped.
-  It also high-passes the rest (rumble/hum that "ambience" prompts and the separation leave) and sets
-  its loudness.
+  It also high-passes the rest (rumble/hum that "ambience" prompts and the separation leave), sets its
+  loudness, and can hold the steady bed (room tone, hiss) down while footsteps and impacts keep their level.
 
 Audio Remove Voices:
 
@@ -96,6 +96,35 @@ def set_loudness(w, sr, target_lufs, max_gain_db):
     return torch.stack(out)
 
 
+def limit_bed(w, sr, bed_db, knee_db=10.0, hop_s=0.01, win_s=0.05, release_s=0.12):
+    """w [B, C, T]: pull the steady floor (20th percentile of 50 ms RMS: room tone, hiss) down to bed_db dBFS.
+    Gain is reduced only near the floor: parts >= floor + knee_db (footsteps, impacts) keep their level. The gain
+    opens at once (transients) and closes over release_s (no pumping). Never raises anything."""
+    import numpy as np
+    out = []
+    for x in w:
+        m = x.mean(0).double().numpy()
+        hop, win = int(sr * hop_s), int(sr * win_s)
+        pad = np.pad(m, (win // 2, win // 2))
+        n = len(m) // hop + 1
+        env = np.array([10 * np.log10((pad[i * hop:i * hop + win] ** 2).mean() + 1e-18) for i in range(n)])
+        live = env[env > -90]
+        floor = float(np.percentile(live, 20)) if len(live) else -200.0
+        cut = max(0.0, floor - bed_db)
+        if cut == 0:
+            out.append(x)
+            continue
+        g = -cut * np.clip((floor + knee_db - env) / knee_db, 0, 1)
+        a = np.exp(-hop_s / release_s)
+        for i in range(1, n):
+            if g[i] < g[i - 1]:
+                g[i] = a * g[i - 1] + (1 - a) * g[i]
+        gs = np.interp(np.arange(len(m)), np.arange(n) * hop, g)
+        out.append(x * torch.from_numpy(10 ** (gs / 20)).to(x.dtype))
+        print(f"[AudioRemoveVoices] bed floor {floor:.1f} dBFS -> {bed_db:.1f} (cut {cut:.1f} dB)")
+    return torch.stack(out)
+
+
 class AudioRemoveVoices:
     CATEGORY = "audio"
     RETURN_TYPES = ("AUDIO", "AUDIO")
@@ -118,9 +147,12 @@ class AudioRemoveVoices:
                                       "tooltip": "Most the level may go up, so near-silence isn't amplified into artifacts."}),
             "highpass_hz": ("FLOAT", {"default": 80.0, "min": 0.0, "max": 400.0, "step": 5.0,
                                       "tooltip": "Cut rumble/hum below this (24 dB/oct) before the level is set. 0 = off."}),
+            "bed_max_db": ("FLOAT", {"default": 0.0, "min": -90.0, "max": 0.0, "step": 1.0,
+                                     "tooltip": "After the loudness step, pull the steady floor (room tone, hiss) down to this dBFS; "
+                                                "footsteps and impacts keep their level. 0 = off. About -56 under a line, -48 without."}),
         }}
 
-    def run(self, audio, model, unload_after, target_lufs=0.0, max_gain_db=12.0, highpass_hz=80.0):
+    def run(self, audio, model, unload_after, target_lufs=0.0, max_gain_db=12.0, highpass_hz=80.0, bed_max_db=0.0):
         import comfy.model_management as mm
         dev = mm.get_torch_device()
         try:
@@ -138,6 +170,8 @@ class AudioRemoveVoices:
                 rest = torchaudio.functional.highpass_biquad(rest, int(sr), float(highpass_hz))
         if target_lufs < 0:
             rest = set_loudness(rest, int(sr), target_lufs, max_gain_db)
+        if bed_max_db < 0:
+            rest = limit_bed(rest.float(), int(sr), bed_max_db)
         return ({"waveform": rest, "sample_rate": sr}, {"waveform": voc, "sample_rate": sr})
 
 

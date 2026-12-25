@@ -18,6 +18,8 @@ reference-to-video. Characters and voices stay consistent from shot to shot beca
     rendered video keeps its faces. About 10 s per shot on CPU, less on the GPU.
   - **Audio Remove Voices** (Demucs, about 3 s per shot) drops any voice that gets through. It also cuts
     rumble and hum below 80 Hz, then sets the effects to a target loudness with the gain capped at +12 dB.
+    Last it holds the steady bed (room tone, hiss) down to `foley_bed_db` while footsteps and impacts keep
+    their level; a loudness target alone made a constant room tone as loud as sparse footsteps.
   The result is mixed under the voice.
 
 Measured in the pilot (WavLM speaker similarity, 1.0 = identical):
@@ -127,7 +129,9 @@ Paths are relative to the plan file.
 | `voice_db` | `-3` | Voice level in the shot mix |
 | `foley_lufs` | `-34` | Foley loudness under a line (lines sit near -21 LUFS) |
 | `foley_lufs_no_line` | `-26` | Foley loudness in shots without a line (a per-shot `foley_lufs` overrides both) |
-| `foley_negative` | speech, music, … | MMAudio negative prompt |
+| `foley_bed_db` | `-56` | Steady floor (room tone, hiss) under a line is held down to this dBFS; footsteps and impacts keep their level |
+| `foley_bed_db_no_line` | `-48` | The same without a line (a per-shot `foley_bed_db` overrides both) |
+| `foley_negative` | speech, music, …, static, hiss | MMAudio negative prompt (the hiss words cut MMAudio's static swells ~6 dB) |
 | `loudness` | `-14` | Final LUFS (loudnorm) |
 | `fade` | `0.4` | Fade in/out of the whole cut |
 

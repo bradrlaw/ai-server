@@ -35,7 +35,8 @@ TURBO = {'8step': 'h3/minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_resized_avg
          '4step': 'h3/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors'}
 DEFAULTS = {'instance': 'open', 'aspect': '16:9 (Widescreen)', 'megapixels': 0.4, 'turbo': '8step',
             'lead': 0.25, 'tail': 0.5, 'shot_seconds': 3.0, 'voice_db': -3, 'foley_lufs': -34, 'foley_lufs_no_line': -26,
-            'foley_negative': 'speech, talking, voice, singing, music, narration',
+            'foley_bed_db': -56, 'foley_bed_db_no_line': -48,
+            'foley_negative': 'speech, talking, voice, singing, music, narration, static, hiss, white noise, crackle',
             'style': 'Cinematic trailer look, realistic skin, natural lip sync.',
             'loudness': -14, 'fade': 0.4}
 
@@ -320,6 +321,7 @@ def graph(p, s, d):
         g['faces'] = {'class_type': 'MaskFacesForFoley', 'inputs': {'images': ['dec', 0], 'confidence': 0.3, 'expand': 1.5}}
         g['novoice'] = {'class_type': 'AudioRemoveVoices', 'inputs': {
             'audio': ['foley', 0], 'model': 'htdemucs', 'unload_after': True, 'max_gain_db': 12.0, 'highpass_hz': 80.0,
+            'bed_max_db': float(s.get('foley_bed_db', p['foley_bed_db'] if s.get('line') else p['foley_bed_db_no_line'])),
             'target_lufs': float(s.get('foley_lufs', p['foley_lufs'] if s.get('line') else p['foley_lufs_no_line']))}}
         g['mix'] = {'class_type': 'AudioMerge', 'inputs': {
             'audio1': [audio, 0], 'audio2': ['novoice', 0], 'merge_method': 'add'}}

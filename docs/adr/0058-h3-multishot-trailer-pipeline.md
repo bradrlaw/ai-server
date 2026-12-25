@@ -56,6 +56,10 @@ similarity is WavLM-sv cosine against the real voice:
     same file) the footsteps ran the whole clip and the voice stem fell to about -83 dB. The video keeps its faces.
   - The "buzz" left after a line was almost all below 200 Hz (hum from the "ambience" prompt plus separation
     leftovers). Audio Remove Voices high-passes the effects at 80 Hz (24 dB/oct); footsteps stay.
+  - A loudness target alone set a steady room tone as loud as sparse footsteps (-38 dB, 5 dB under the voice), and
+    raised MMAudio's hiss swells between words. The node now holds the steady floor (20th percentile of 50 ms RMS)
+    down to -56 dBFS under a line (-48 without), with a 10 dB knee so footsteps keep their level. "static, hiss,
+    white noise, crackle" in the negative prompt cut the hiss ~6 dB more.
   - The node then sets the effects loudness: -34 LUFS under a line (lines sit near -21) and -26 LUFS
     without one. The gain is capped at +12 dB, so near-silence is not amplified into artifacts.
 - **Per-shot UI workflow:** saved locally in ComfyUI (`h3trailer/h3_trailer_shot`), with titled INPUT
