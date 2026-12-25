@@ -8,6 +8,7 @@ Run with the ComfyUI venv (it has faster-whisper, WavLM and soundfile for `revie
   $PY scripts/h3_trailer.py tts    plan.json [--only s01,s03] [--redo]
   $PY scripts/h3_trailer.py review plan.json --stage tts    # words heard + voice match per line
   $PY scripts/h3_trailer.py shots  plan.json [--only s03] [--redo]
+  $PY scripts/h3_trailer.py foley  plan.json [--only s03]  # new sound for the current take (no re-render), new take
   $PY scripts/h3_trailer.py review plan.json --stage shots  # words heard in the mixed shot + contact sheet
   $PY scripts/h3_trailer.py assemble plan.json
   $PY scripts/h3_trailer.py status plan.json
@@ -16,7 +17,8 @@ Run with the ComfyUI venv (it has faster-whisper, WavLM and soundfile for `revie
 Every voiced shot gets its own TTS line (ChatterBox on the Titan X, scripts/tts_clone.py). The line is padded to an
 H3 length (5 + 17k frames at 24 fps) and locked into the shot's audio latent, so H3 lip-syncs to it and cannot
 change the voice. Shots without a line are locked to silence, so H3 never invents speech. MMAudio then generates
-foley from the rendered frames and mixes it under the voice. See docs/h3-trailer.md for the plan format.
+foley from the rendered frames; Demucs strips the speech-like murmur MMAudio makes from moving lips
+(AudioRemoveVoices node), and the rest is set to a loudness under the voice and mixed in. See docs/h3-trailer.md for the plan format.
 """
 import argparse, glob, json, math, os, re, shutil, subprocess, sys, time, urllib.request, wave, zlib
 
@@ -31,7 +33,7 @@ MAX_FRAMES = 245  # ~10 s; longer lines should be split over two shots
 TURBO = {'8step': 'h3/minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_resized_avg_rank_64_bf16.safetensors',
          '4step': 'h3/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors'}
 DEFAULTS = {'instance': 'open', 'aspect': '16:9 (Widescreen)', 'megapixels': 0.4, 'turbo': '8step',
-            'lead': 0.25, 'tail': 0.5, 'shot_seconds': 3.0, 'voice_db': -3, 'foley_db': -14, 'foley_db_no_line': -6,
+            'lead': 0.25, 'tail': 0.5, 'shot_seconds': 3.0, 'voice_db': -3, 'foley_lufs': -34, 'foley_lufs_no_line': -26,
             'foley_negative': 'speech, talking, voice, singing, music, narration',
             'style': 'Cinematic trailer look, realistic skin, natural lip sync.',
             'loudness': -14, 'fade': 0.4}
@@ -312,10 +314,12 @@ def graph(p, s, d):
             'mmaudio_model': ['mm', 0], 'feature_utils': ['mmfu', 0], 'duration': frames / FPS, 'steps': 25,
             'cfg': 4.5, 'seed': int(s['seed']), 'prompt': s['foley'], 'negative_prompt': p['foley_negative'],
             'mask_away_clip': False, 'force_offload': True, 'images': ['dec', 0]}}
-        g['foleyvol'] = {'class_type': 'AudioAdjustVolume', 'inputs': {
-            'audio': ['foley', 0], 'volume': int(s.get('foley_db', p['foley_db'] if s.get('line') else p['foley_db_no_line']))}}
+        # MMAudio turns moving lips into speech-like murmur: strip voices, then set the effects level
+        g['novoice'] = {'class_type': 'AudioRemoveVoices', 'inputs': {
+            'audio': ['foley', 0], 'model': 'htdemucs', 'unload_after': True, 'max_gain_db': 12.0,
+            'target_lufs': float(s.get('foley_lufs', p['foley_lufs'] if s.get('line') else p['foley_lufs_no_line']))}}
         g['mix'] = {'class_type': 'AudioMerge', 'inputs': {
-            'audio1': [audio, 0], 'audio2': ['foleyvol', 0], 'merge_method': 'add'}}
+            'audio1': [audio, 0], 'audio2': ['novoice', 0], 'merge_method': 'add'}}
         audio = 'mix'
     g['vid'] = {'class_type': 'CreateVideo', 'inputs': {'fps': FPS, 'images': ['dec', 0], 'audio': [audio, 0]}}
     return g
@@ -365,6 +369,41 @@ def cmd_shots(p, a):
               f"{'OK ' + os.path.basename(takes(d, s['id'])[-1]) if ok else 'FAIL ' + err} {took:.0f}s", flush=True)
 
 
+def foley_graph(p, s, d, take):
+    """Sound only: keep the take's frames, rebuild its audio = locked line (or silence) + fresh MMAudio foley."""
+    shutil.copyfile(take, f"{d['input']}/take_{os.path.basename(take)}")
+    frames = int(subprocess.run(['ffprobe', '-v', 'error', '-count_packets', '-select_streams', 'v:0', '-show_entries',
+                                 'stream=nb_read_packets', '-of', 'csv=p=0', take], capture_output=True, text=True).stdout.strip())
+    g = graph(p, s, d)
+    keep = {'avae', 'voicevol', 'mm', 'mmfu', 'foley', 'novoice', 'mix', 'vid', 'save', 'frames'}
+    g = {k: v for k, v in g.items() if k in keep}
+    g['lv'] = {'class_type': 'LoadVideo', 'inputs': {'file': f"{d['rel']}/take_{os.path.basename(take)}"}}
+    g['comp'] = {'class_type': 'GetVideoComponents', 'inputs': {'video': ['lv', 0]}}
+    g['voice'] = {'class_type': 'LoadAudio', 'inputs': {'audio': f"{d['rel']}/{s['id']}.wav"}}
+    g['voicevol']['inputs']['audio'] = ['voice', 0]
+    g['foley']['inputs'].update(images=['comp', 0], duration=frames / FPS)
+    g['vid']['inputs']['images'] = ['comp', 0]
+    g.pop('avae'); g.pop('frames')
+    return g
+
+
+def cmd_foley(p, a):
+    d = dirs(p)
+    only = set(a.only.split(',')) if a.only else None
+    for s in p['shots']:
+        if s['type'] != 'shot' or (only and s['id'] not in only):
+            continue
+        take = current_take(p, d, s)
+        if not take or s['sound'] != 'lock' or not s.get('foley'):
+            print(f"{s['id']}: skipped (needs a take, sound lock and a foley prompt)")
+            continue
+        prepare_audio(p, s, d)
+        t = time.time()
+        ok, err = render(p, foley_graph(p, s, d, take))
+        print(f"{time.strftime('%H:%M:%S')} {s['id']} sound from {os.path.basename(take)} "
+              f"{'OK ' + os.path.basename(takes(d, s['id'])[-1]) if ok else 'FAIL ' + err} {time.time() - t:.0f}s", flush=True)
+
+
 # ---------------------------------------------------------------- review
 
 def _audio16k(path):
@@ -382,7 +421,10 @@ def cmd_review(p, a):
     norm = lambda t: re.sub(r"[^a-z0-9' ]", ' ', t.lower()).split()  # noqa: E731
 
     def heard(path, line):
-        said = ' '.join(x.text for x in wm.transcribe(_audio16k(path), language='en')[0]).strip()
+        # VAD keeps Whisper from inventing words on near-silent foley ("Thank you.", "Let's go.")
+        said = ' '.join(x.text for x in wm.transcribe(_audio16k(path), language='en', vad_filter=True)[0]).strip()
+        if not line:
+            return None, said
         sm = difflib.SequenceMatcher(None, norm(line), norm(said))
         return sum(b.size for b in sm.get_matching_blocks()) / max(1, len(norm(line))), said
 
@@ -425,11 +467,13 @@ def cmd_review(p, a):
                                 '-vf', 'scale=480:-2', fr], check=True)
                 frames.append(fr)
             r = {'take': os.path.basename(f), 'frames': frames}
-            line = ''
+            acc, said = heard(f, s.get('line'))
             if s.get('line'):
-                acc, said = heard(f, s['line'])
                 r.update(words_ok=round(acc, 2), heard=said)
                 line = f'  words {acc:4.2f}  heard: {said}'
+            else:  # no line: any speech here is foley murmur that got through
+                r.update(stray_speech=said)
+                line = f'  STRAY SPEECH: {said}' if said else '  no speech (ok)'
             report[s['id']] = r
             rows.append(f"{s['id']:8s} {os.path.basename(f)}{line}")
     if a.stage == 'shots' and report:
@@ -536,7 +580,7 @@ def cmd_status(p, a):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('cmd', choices=['init', 'tts', 'shots', 'review', 'assemble', 'status', 'graph'])
+    ap.add_argument('cmd', choices=['init', 'tts', 'shots', 'foley', 'review', 'assemble', 'status', 'graph'])
     ap.add_argument('plan')
     ap.add_argument('shot', nargs='?', help='shot id (graph)')
     ap.add_argument('--only', help='comma-separated shot ids')
@@ -548,7 +592,7 @@ def main():
         s = next((x for x in p['shots'] if x['id'] == a.shot), None) or sys.exit('graph: give a shot id')
         print(json.dumps(graph(p, s, dirs(p)), indent=1))
         return
-    {'init': cmd_init, 'tts': cmd_tts, 'shots': cmd_shots, 'review': cmd_review,
+    {'init': cmd_init, 'tts': cmd_tts, 'shots': cmd_shots, 'foley': cmd_foley, 'review': cmd_review,
      'assemble': cmd_assemble, 'status': cmd_status}[a.cmd](p, a)
 
 

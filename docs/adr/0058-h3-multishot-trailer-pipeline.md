@@ -27,7 +27,7 @@ similarity is WavLM-sv cosine against the real voice:
 ## Decision
 - **Pipeline:** `scripts/h3_trailer.py` runs it from a JSON plan, documented in `docs/h3-trailer.md`:
   script → voice-clone TTS per line → one ComfyUI shot per line with the line locked → MMAudio foley
-  from the rendered frames, mixed under the voice → ffmpeg cut with title cards, an optional ducked
+  from the rendered frames, voices removed, mixed under the voice → ffmpeg cut with title cards, an optional ducked
   music bed and loudness normalisation. Review uses Whisper (words heard) and WavLM (voice match), and
   makes a contact sheet. Shots re-roll as numbered takes.
 - **Voice lock:** core `MiniMaxH3ReferenceToVideo` LATENT + `GeiruAudioSplitter` audio_latent (mask 0)
@@ -43,9 +43,15 @@ similarity is WavLM-sv cosine against the real voice:
   - subprocess calls are ffmpeg and xdg-open only, without a shell.
   - `torch.load` uses `weights_only=True`.
   - Model downloads come only from Hugging Face.
-- **Foley level:** -14 dB under a line and -6 dB without one. MMAudio adds speech-like murmur when it
-  sees lips move, even with "speech" in its negative prompt. At -8 dB that murmur changed the words
-  Whisper heard; at -14 dB it didn't.
+- **Foley without voices:** MMAudio turns moving lips into speech-like murmur, even with "speech" in its negative
+  prompt. Under a line it sounded like an echo or a second speaker; in a silent shot, like clipped words.
+  - Shot 1's "room tone" was 99.9% voice by Demucs stems.
+  - A stronger negative prompt didn't help. Neither did dropping the image features (`mask_away_clip`).
+    Text-only foley still left 46% voice and loses sync.
+  - So foley goes through a new local node, Audio Remove Voices
+    (`scripts/comfyui-audio-remove-voices-node.py`, Demucs htdemucs, ~3 s per shot). It keeps all stems except vocals.
+  - The node then sets the effects loudness: -34 LUFS under a line (lines sit near -21) and -26 LUFS
+    without one. The gain is capped at +12 dB, so near-silence is not amplified into artifacts.
 - **Per-shot UI workflow:** saved locally in ComfyUI (`h3trailer/h3_trailer_shot`), with titled INPUT
   nodes, for hand-made shots. It is not an MCP tool.
 - **Agent use:** a personal Copilot CLI skill (`~/.copilot/skills/h3-trailer/SKILL.md`) drives the

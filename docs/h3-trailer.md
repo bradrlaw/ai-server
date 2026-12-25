@@ -10,8 +10,11 @@ reference-to-video. Characters and voices stay consistent from shot to shot beca
   (`GeiruAudioSplitter` → `LTXVConcatAVLatent`). H3 lip-syncs to it and cannot change the voice or
   the words.
 - **Silence:** shots without a line are locked to silence, so H3 never invents speech.
-- **Sound effects:** locking replaces all of H3's own audio. MMAudio adds foley from the rendered frames,
-  mixed under the voice.
+- **Sound effects:** locking replaces all of H3's own audio. MMAudio adds foley from the rendered frames.
+  MMAudio also turns moving lips into speech-like murmur, which sounds like an echo or a second speaker,
+  and its negative prompt doesn't stop it. So the foley goes through **Audio Remove Voices**
+  (`scripts/comfyui-audio-remove-voices-node.py`, Demucs, about 3 s per shot). That node also sets the
+  remaining effects to a target loudness, with the gain capped at +12 dB. The result is mixed under the voice.
 
 Measured in the pilot (WavLM speaker similarity, 1.0 = identical):
 
@@ -25,7 +28,7 @@ Measured in the pilot (WavLM speaker similarity, 1.0 = identical):
 
 | Piece | Where |
 |---|---|
-| ComfyUI nodes | geiru_cutting_room (audio lock), ComfyUI-MMAudio, core H3 nodes |
+| ComfyUI nodes | geiru_cutting_room (audio lock), ComfyUI-MMAudio, Audio Remove Voices (`custom_nodes/audio_remove_voices.py`), core H3 nodes |
 | H3 models | `minimax_h3_ref2va_pruned_int8_convrot`, `qwen3vl_32b_minimax_h3_nvfp4_awq` text encoder, video int8 / audio fp32 VAEs |
 | Speed LoRAs | `h3/minimax_h3_ref2v_turbo_8step_v1.0_768p_…rank_64_bf16` (default) or `…turbo_4step_v0.1…` |
 | TTS | venv `venvs/tts-chatterbox` (torch 2.6 cu124, runs on the Titan X sm_52); weights `comfyui/models/TTS/chatterbox/English/` |
@@ -57,6 +60,7 @@ $PY $T init plan.json                 # validate, copy refs to ComfyUI input, sh
 $PY $T tts plan.json                  # one wav per line (Titan X, ~5-10 s per line after a ~30 s load)
 $PY $T review plan.json --stage tts   # words heard (Whisper) + voice match per line; redo bad lines
 $PY $T shots plan.json                # render every shot that has no take yet (ComfyUI queue)
+$PY $T foley plan.json                # optional: new sound for the current takes, no video re-render (~30 s/shot)
 $PY $T review plan.json --stage shots # words heard in the mixed shot + contact sheet (3 frames/shot)
 $PY $T assemble plan.json             # cut, title cards, optional music bed with ducking, loudness
 $PY $T status plan.json               # lengths, takes, which take is used
@@ -64,6 +68,8 @@ $PY $T status plan.json               # lengths, takes, which take is used
 
 - **Redo a line:** change its `tts` settings or `seed`, then run `tts --only s03 --redo`. Re-render the
   shot afterwards, because its length and lip sync follow the line.
+- **New sound only:** change `foley` / `foley_lufs` / `seed`, then run `foley --only s03`. It keeps the frames
+  of the current take and adds a new take with fresh foley.
 - **Re-roll a shot:** change its `seed` (or `scene`), then run `shots --only s03 --redo`. Each run adds a
   take (`s03_00002_.mp4`). The newest take is used unless the shot sets `"take": N`.
 
@@ -115,8 +121,8 @@ Paths are relative to the plan file.
 | `lead` / `tail` | `0.25` / `0.5` | Seconds of silence before and after each line |
 | `shot_seconds` | `3.0` | Length of shots without a line |
 | `voice_db` | `-3` | Voice level in the shot mix |
-| `foley_db` | `-14` | Foley level under a line. MMAudio adds murmur when it sees lips move; louder than ~-14 masks words |
-| `foley_db_no_line` | `-6` | Foley level in shots without a line (a per-shot `foley_db` overrides both) |
+| `foley_lufs` | `-34` | Foley loudness under a line (lines sit near -21 LUFS) |
+| `foley_lufs_no_line` | `-26` | Foley loudness in shots without a line (a per-shot `foley_lufs` overrides both) |
 | `foley_negative` | speech, music, … | MMAudio negative prompt |
 | `loudness` | `-14` | Final LUFS (loudnorm) |
 | `fade` | `0.4` | Fade in/out of the whole cut |
@@ -135,7 +141,8 @@ Paths are relative to the plan file.
 - `characters` and/or `speaker`: who is in the shot. The speaker is added to `characters`.
 - `scene`: the action, framing and camera.
 - `line`: one sentence or two. It sets the shot length (≤ ~10 s; split longer lines into two shots).
-- `foley`: sounds for MMAudio. Leave it out for a dry voice.
+- `foley`: sounds for MMAudio: footsteps, room tone, wind, impacts. Leave it out for a dry voice. **No
+  voices** ("chatter", "crowd talking", "people laughing"): they are removed anyway and only leave artifacts.
 - `seconds` or `frames`: length of shots without a line. Frames snap up to 5 + 17k.
 - `sound`: `lock` (default) or `native`. `native` lets H3 make its own sound. Only for shots without
   a line, and H3 may invent speech.
