@@ -8,7 +8,7 @@ Run with the ComfyUI venv (it has faster-whisper, WavLM and soundfile for `revie
   $PY scripts/h3_trailer.py tts    plan.json [--only s01,s03] [--redo]
   $PY scripts/h3_trailer.py review plan.json --stage tts    # words heard + voice match per line
   $PY scripts/h3_trailer.py shots  plan.json [--only s03] [--redo]
-  $PY scripts/h3_trailer.py foley  plan.json [--only s03]  # new sound for the current take (no re-render), new take
+  $PY scripts/h3_trailer.py foley  plan.json [--only s03]  # new effects for the current take (no re-render)
   $PY scripts/h3_trailer.py review plan.json --stage shots  # words heard in the mixed shot + contact sheet
   $PY scripts/h3_trailer.py assemble plan.json
   $PY scripts/h3_trailer.py status plan.json
@@ -16,10 +16,10 @@ Run with the ComfyUI venv (it has faster-whisper, WavLM and soundfile for `revie
 
 Every voiced shot gets its own TTS line (ChatterBox on the Titan X, scripts/tts_clone.py). The line is padded to an
 H3 length (5 + 17k frames at 24 fps) and locked into the shot's audio latent, so H3 lip-syncs to it and cannot
-change the voice. Shots without a line are locked to silence, so H3 never invents speech. MMAudio then generates
-foley from the rendered frames with the faces blacked out (MaskFacesForFoley: lips make it generate murmur
-instead of footsteps); Demucs strips any murmur left (AudioRemoveVoices, also an 80 Hz high-pass), and the
-rest is set to a loudness under the voice and mixed in. See docs/h3-trailer.md for the plan format.
+change the voice. Shots without a line are locked to silence, so H3 never invents speech. MMAudio then makes several
+takes of the effects from the rendered frames (faces blacked out, or lips give murmur instead of footsteps); the
+cleanest one whose timing agrees with the picture is used. Each room gets one steady synthetic tone over the whole
+cut. Every level is a constant gain (h3_sound.py). See docs/h3-trailer.md for the plan format.
 """
 import argparse, glob, json, math, os, re, shutil, subprocess, sys, time, urllib.request, wave, zlib
 
@@ -30,15 +30,16 @@ INSTANCES = {'open': ('http://127.0.0.1:8188', 'input-open', 'output-open'),
 TTS_PY = f'{ROOT}/venvs/tts-chatterbox/bin/python'
 TTS_SCRIPT = f'{ROOT}/scripts/tts_clone.py'
 FPS, SR = 24, 44100
+FACE_MODEL = f'{ROOT}/comfyui/models/ultralytics/bbox/face_yolov8m.pt'
 MAX_FRAMES = 245  # ~10 s; longer lines should be split over two shots
 TURBO = {'8step': 'h3/minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_resized_avg_rank_64_bf16.safetensors',
          '4step': 'h3/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors'}
 DEFAULTS = {'instance': 'open', 'aspect': '16:9 (Widescreen)', 'megapixels': 0.4, 'turbo': '8step',
-            'lead': 0.25, 'tail': 0.5, 'shot_seconds': 3.0, 'voice_db': -3, 'foley_lufs': -34, 'foley_lufs_no_line': -26,
-            'foley_bed_db': -56, 'foley_bed_db_no_line': -48,
+            'lead': 0.25, 'tail': 0.5, 'shot_seconds': 3.0, 'voice_lufs': -24, 'fx_db': -34, 'fx_db_no_line': -28, 'room_db': -57,
+            'fx_candidates': 4, 'rooms': {},
             'foley_negative': 'speech, talking, voice, singing, music, narration, static, hiss, white noise, crackle',
             'style': 'Cinematic trailer look, realistic skin, natural lip sync.',
-            'loudness': -14, 'fade': 0.4}
+            'loudness': -16, 'fade': 0.4}
 
 
 # ---------------------------------------------------------------- plan
@@ -85,6 +86,8 @@ def load_plan(path):
             if spk not in s['characters']:
                 s['characters'].append(spk)
         s.setdefault('sound', 'lock')
+        if s.get('room') and s['room'] not in p['rooms']:
+            sys.exit(f"shot {s['id']}: room {s['room']!r} is not in plan.rooms")
         if s['sound'] not in ('lock', 'native'):
             sys.exit(f"shot {s['id']}: sound must be lock or native")
         if s['sound'] == 'native' and s.get('line'):
@@ -233,7 +236,12 @@ def prompt_text(p, s):
     return ' '.join(parts)
 
 
-def graph(p, s, d):
+def fx_db(p, s):
+    return s.get('fx_db', p['fx_db'] if s.get('line') else p['fx_db_no_line'])
+
+
+def graph(p, s, d, foley=False):
+    """One shot. foley=True adds the effects inside the graph (for the ComfyUI UI); the pipeline makes them in cmd_foley."""
     frames = shot_frames(p, s, d)
     if frames is None:
         sys.exit(f"shot {s['id']}: run tts first")
@@ -301,30 +309,26 @@ def graph(p, s, d):
         g['lock'] = {'class_type': 'LTXVConcatAVLatent', 'inputs': {'video_latent': ['r2v', 1], 'audio_latent': ['split', 1]}}
         g['sample']['inputs']['latent_image'] = ['lock', 0]
         # output 0 is the exact lock track (the shot's slice of the file), not a VAE round trip of it
-        g['voicevol'] = {'class_type': 'AudioAdjustVolume', 'inputs': {'audio': ['split', 0], 'volume': int(p['voice_db'])}}
-        audio = 'voicevol'
+        audio = 'split'
     else:
         g['deca'] = {'class_type': 'VAEDecodeAudio', 'inputs': {'samples': ['sample', 0], 'vae': ['avae', 0]}}
         audio = 'deca'
-    if s.get('foley'):
+    if foley and s.get('foley'):
         g['mm'] = {'class_type': 'MMAudioModelLoader', 'inputs': {
             'mmaudio_model': 'mmaudio_large_44k_v2_fp16.safetensors', 'base_precision': 'fp16'}}
         g['mmfu'] = {'class_type': 'MMAudioFeatureUtilsLoader', 'inputs': {
             'vae_model': 'mmaudio_vae_44k_fp16.safetensors', 'synchformer_model': 'mmaudio_synchformer_fp16.safetensors',
             'clip_model': 'apple_DFN5B-CLIP-ViT-H-14-384_fp16.safetensors', 'mode': '44k', 'precision': 'fp16'}}
-        g['foley'] = {'class_type': 'MMAudioSampler', 'inputs': {
-            'mmaudio_model': ['mm', 0], 'feature_utils': ['mmfu', 0], 'duration': frames / FPS, 'steps': 25,
-            'cfg': 4.5, 'seed': int(s['seed']), 'prompt': s['foley'], 'negative_prompt': p['foley_negative'],
-            'mask_away_clip': False, 'force_offload': True, 'images': ['faces', 0]}}
-        # MMAudio turns moving lips into speech-like murmur (and then skips the other sounds): it sees the frames
-        # with faces blacked out, voices left are stripped, then the effects level is set
+        g['foley'] = {'class_type': 'MMAudioSamplerSynced', 'inputs': {
+            'mmaudio_model': ['mm', 0], 'feature_utils': ['mmfu', 0], 'images': ['faces', 0], 'fps': float(FPS),
+            'prompt': s['foley'], 'negative_prompt': p['foley_negative'], 'steps': 25, 'cfg': 4.5, 'seed': int(s['seed']),
+            'min_seconds': 5.0}}
+        # moving lips make MMAudio generate murmur instead of the action, so it sees the frames with faces blacked out
         g['faces'] = {'class_type': 'MaskFacesForFoley', 'inputs': {'images': ['dec', 0], 'confidence': 0.3, 'expand': 1.5}}
-        g['novoice'] = {'class_type': 'AudioRemoveVoices', 'inputs': {
-            'audio': ['foley', 0], 'model': 'htdemucs', 'unload_after': True, 'max_gain_db': 12.0, 'highpass_hz': 80.0,
-            'bed_max_db': float(s.get('foley_bed_db', p['foley_bed_db'] if s.get('line') else p['foley_bed_db_no_line'])),
-            'target_lufs': float(s.get('foley_lufs', p['foley_lufs'] if s.get('line') else p['foley_lufs_no_line']))}}
+        g['fxlevel'] = {'class_type': 'FoleyLevel', 'inputs': {
+            'audio': ['foley', 0], 'loud_parts_db': float(fx_db(p, s)), 'max_floor_db': float(p['room_db'] + 10), 'highpass_hz': 80.0}}
         g['mix'] = {'class_type': 'AudioMerge', 'inputs': {
-            'audio1': [audio, 0], 'audio2': ['novoice', 0], 'merge_method': 'add'}}
+            'audio1': [audio, 0], 'audio2': ['fxlevel', 0], 'merge_method': 'add'}}
         audio = 'mix'
     g['vid'] = {'class_type': 'CreateVideo', 'inputs': {'fps': FPS, 'images': ['dec', 0], 'audio': [audio, 0]}}
     return g
@@ -353,6 +357,12 @@ def render(p, g):
 
 
 def cmd_shots(p, a):
+    render_shots(p, a)
+    a.redo = False  # effects are made again for new takes only
+    cmd_foley(p, a)
+
+
+def render_shots(p, a):
     d = dirs(p)
     only = set(a.only.split(',')) if a.only else None
     for s in p['shots']:
@@ -374,40 +384,191 @@ def cmd_shots(p, a):
               f"{'OK ' + os.path.basename(takes(d, s['id'])[-1]) if ok else 'FAIL ' + err} {took:.0f}s", flush=True)
 
 
-def foley_graph(p, s, d, take):
-    """Sound only: keep the take's frames, rebuild its audio = locked line (or silence) + fresh MMAudio foley."""
-    shutil.copyfile(take, f"{d['input']}/take_{os.path.basename(take)}")
-    frames = int(subprocess.run(['ffprobe', '-v', 'error', '-count_packets', '-select_streams', 'v:0', '-show_entries',
-                                 'stream=nb_read_packets', '-of', 'csv=p=0', take], capture_output=True, text=True).stdout.strip())
-    g = graph(p, s, d)
-    keep = {'avae', 'voicevol', 'mm', 'mmfu', 'faces', 'foley', 'novoice', 'mix', 'vid', 'save', 'frames'}
-    g = {k: v for k, v in g.items() if k in keep}
-    g['lv'] = {'class_type': 'LoadVideo', 'inputs': {'file': f"{d['rel']}/take_{os.path.basename(take)}"}}
-    g['comp'] = {'class_type': 'GetVideoComponents', 'inputs': {'video': ['lv', 0]}}
-    g['voice'] = {'class_type': 'LoadAudio', 'inputs': {'audio': f"{d['rel']}/{s['id']}.wav"}}
-    g['voicevol']['inputs']['audio'] = ['voice', 0]
-    g['faces']['inputs']['images'] = ['comp', 0]
-    g['foley']['inputs']['duration'] = frames / FPS
-    g['vid']['inputs']['images'] = ['comp', 0]
-    g.pop('avae'); g.pop('frames')
+def mmaudio_graph(prefix, prompt, negative, seconds, seeds, video=None):
+    """MMAudio takes of one prompt, one per seed, saved raw as <prefix>_<seed>. With a video: synced to its masked frames."""
+    g = {'mm': {'class_type': 'MMAudioModelLoader', 'inputs': {
+            'mmaudio_model': 'mmaudio_large_44k_v2_fp16.safetensors', 'base_precision': 'fp16'}},
+         'mmfu': {'class_type': 'MMAudioFeatureUtilsLoader', 'inputs': {
+            'vae_model': 'mmaudio_vae_44k_fp16.safetensors', 'synchformer_model': 'mmaudio_synchformer_fp16.safetensors',
+            'clip_model': 'apple_DFN5B-CLIP-ViT-H-14-384_fp16.safetensors', 'mode': '44k', 'precision': 'fp16'}}}
+    if video:
+        g['lv'] = {'class_type': 'LoadVideo', 'inputs': {'file': video}}
+        g['comp'] = {'class_type': 'GetVideoComponents', 'inputs': {'video': ['lv', 0]}}
+        g['faces'] = {'class_type': 'MaskFacesForFoley', 'inputs': {'images': ['comp', 0], 'confidence': 0.3, 'expand': 1.5}}
+    for x in seeds:
+        inp = {'mmaudio_model': ['mm', 0], 'feature_utils': ['mmfu', 0], 'steps': 25, 'cfg': 4.5, 'seed': x,
+               'prompt': prompt, 'negative_prompt': negative}
+        if video:  # the stock sampler reads 24 fps as 25 and stretches the motion on short clips: sounds come 0.1-0.2 s late
+            g[f'fx{x}'] = {'class_type': 'MMAudioSamplerSynced', 'inputs': {
+                **inp, 'images': ['faces', 0], 'fps': float(FPS), 'min_seconds': 5.0}}
+        else:
+            g[f'fx{x}'] = {'class_type': 'MMAudioSampler', 'inputs': {
+                **inp, 'duration': seconds, 'mask_away_clip': False, 'force_offload': True}}
+        g[f'save{x}'] = {'class_type': 'SaveAudio', 'inputs': {'audio': [f'fx{x}', 0], 'filename_prefix': f'{prefix}_{x}'}}
     return g
 
 
+def frame_count(f):
+    return int(subprocess.run(['ffprobe', '-v', 'error', '-count_packets', '-select_streams', 'v:0', '-show_entries',
+                               'stream=nb_read_packets', '-of', 'csv=p=0', f], capture_output=True, text=True, check=True).stdout.strip())
+
+
+def pick_sound(p, d, key, prompt, seconds, seed, score, video=None, hits=None):
+    """Generate fx_candidates takes, score them, keep the best in <work>/fx. One more batch if none is good.
+    With `hits` (seconds) the events of each take are moved there; otherwise takes must agree on when things happen."""
+    import h3_sound as snd
+    n, got = int(p['fx_candidates']), []
+    os.makedirs(f"{d['work']}/fx", exist_ok=True)
+    for batch in (0, 1):
+        seeds = [int(seed) + batch * n + i for i in range(n)]
+        ok, err = render(p, mmaudio_graph(f"{d['rel']}/fx/{key}", prompt, p['foley_negative'], seconds, seeds, video))
+        if not ok:
+            sys.exit(f'{key}: MMAudio failed: {err}')
+        for x in seeds:
+            f = sorted(glob.glob(f"{d['output']}/fx/{key}_{x}_*.flac"))[-1]
+            m = snd.read(f)
+            r = {'seed': x, 'file': f, **score(m)}
+            if video:
+                r['events'] = snd.onsets(m)
+                r['audio'] = snd.retime(m, hits) if hits else None
+                if hits and r['audio'] is None:
+                    r['ok'], r['cost'] = False, r['cost'] + 100
+            got.append(r)
+        if video and not hits:
+            for r, a in zip(got, snd.agreement([r['events'] for r in got])):
+                r.update(sync=a)
+        rank = [(r.get('ok', True), -r['cost'] - 40 * (1 - r.get('sync', 1.0))) for r in got]
+        best = got[rank.index(max(rank))]
+        if best.get('ok', True) and best.get('sync', 1.0) >= 0.6:
+            break
+    for r in got:
+        print(f"    seed {r['seed']}: " + ' '.join(f'{k} {v}' for k, v in r.items() if k not in ('seed', 'file', 'audio')), flush=True)
+    moved = best.pop('audio', None)
+    keep = f"{d['work']}/fx/{key}.flac"
+    if moved is not None:
+        import soundfile as sf
+        sf.write(keep, moved * min(1.0, 0.9 / max(1e-9, abs(moved).max())), snd.SR)
+        best['hits'] = hits
+    else:
+        shutil.copyfile(best['file'], keep)
+    for f in glob.glob(f"{d['output']}/fx/{key}_*.flac"):
+        os.remove(f)
+    best.update(file=keep, prompt=prompt)
+    return best
+
+
+def contact_times(s, take):
+    """When the sounds of a shot must land: `hits` from the plan, or the head bob for footsteps. None: MMAudio decides."""
+    if s.get('hits'):
+        return [float(x) for x in s['hits']]
+    if not re.search(r'footstep|walking|running|jogging', s['foley'], re.I) or s.get('hits') is False:
+        return None
+    import numpy as np
+    from ultralytics import YOLO
+    import h3_sound as snd
+    w, h = 640, 360
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', take, '-vf', f'scale={w}:{h}', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-'],
+                         capture_output=True, check=True).stdout
+    return snd.head_steps(np.frombuffer(raw, np.uint8).reshape(-1, h, w, 3), FPS, YOLO(FACE_MODEL)) or None
+
+
+def sound_state(d):
+    f = f"{d['work']}/fx/sound.json"
+    return json.load(open(f)) if os.path.isfile(f) else {}
+
+
 def cmd_foley(p, a):
+    """Effects for the current take of each shot, and one room tone per room. Never touches the video."""
+    import h3_sound as snd
     d = dirs(p)
     only = set(a.only.split(',')) if a.only else None
+    st = sound_state(d)
+
+    def put(key, r):
+        st[key] = r
+        json.dump(st, open(f"{d['work']}/fx/sound.json", 'w'), indent=1)
+
+    for name in dict.fromkeys(s['room'] for s in p['shots'] if s.get('room')):
+        prompt, key = p['rooms'][name], f'room_{name}'
+        if only or (st.get(key, {}).get('prompt') == prompt and not a.redo):
+            continue
+        r = pick_sound(p, d, key, prompt, 8.0, zlib.crc32(name.encode()) % 10**6, snd.score_room)
+        put(key, r)
+        print(f"room {name}: seed {r['seed']} swing {r['swing']} dB", flush=True)
     for s in p['shots']:
-        if s['type'] != 'shot' or (only and s['id'] not in only):
+        if s['type'] != 'shot' or (only and s['id'] not in only) or not s.get('foley') or s['sound'] != 'lock':
             continue
         take = current_take(p, d, s)
-        if not take or s['sound'] != 'lock' or not s.get('foley'):
-            print(f"{s['id']}: skipped (needs a take, sound lock and a foley prompt)")
+        if not take:
+            print(f"{s['id']}: skipped (no take yet)")
             continue
-        prepare_audio(p, s, d)
+        old, base = st.get(s['id'], {}), os.path.basename(take)
+        if old.get('prompt') == s['foley'] and old.get('take') == base and not a.redo:
+            continue
+        shutil.copyfile(take, f"{d['input']}/take_{base}")
+        seed = int(s.get('foley_seed', s['seed'])) + (100 if a.redo else 0) * (1 + old.get('rolls', 0))
         t = time.time()
-        ok, err = render(p, foley_graph(p, s, d, take))
-        print(f"{time.strftime('%H:%M:%S')} {s['id']} sound from {os.path.basename(take)} "
-              f"{'OK ' + os.path.basename(takes(d, s['id'])[-1]) if ok else 'FAIL ' + err} {time.time() - t:.0f}s", flush=True)
+        hits = contact_times(s, take)
+        if hits:
+            print(f"{s['id']}: sounds placed at {hits}", flush=True)
+        r = pick_sound(p, d, s['id'], s['foley'], frame_count(take) / FPS, seed, snd.score_effects, f"{d['rel']}/take_{base}", hits)
+        os.remove(f"{d['input']}/take_{base}")
+        r.update(take=base, rolls=old.get('rolls', 0) + (1 if a.redo else 0), muted=r['speech'] >= 0.2)
+        put(s['id'], r)
+        note = 'OK' if r['ok'] else ('MUTED: every candidate has voices, change `foley`' if r['muted'] else 'NOISY: best of a bad lot, change `foley` or --redo')
+        if r.get('sync', 1.0) < 0.6:
+            note += ', TIMING UNSURE (takes disagree; give `hits`)'
+        print(f"{time.strftime('%H:%M:%S')} {s['id']} effects for {base}: seed {r['seed']} {note} {time.time() - t:.0f}s", flush=True)
+
+
+# ---------------------------------------------------------------- mix (constant gains only, see h3_sound.py)
+
+def mix_shot(p, s, d, n):
+    """Voice + effects of one shot as a stereo array of n samples (room tone is added over the whole cut)."""
+    import numpy as np
+    import h3_sound as snd
+    out = np.zeros((n, 2))
+
+    def add(m, fade=0.0):
+        m = snd.fades(np.stack([m, m], 1), fade)[:n]
+        out[:len(m)] += m
+    if s['sound'] == 'native':
+        w = f"{d['work']}/fx/{s['id']}_native.wav"
+        os.makedirs(os.path.dirname(w), exist_ok=True)
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', current_take(p, d, s), '-vn', '-ar', str(SR), w], check=True)
+        add(snd.voice_level(snd.read(w), p['fx_db_no_line']), 0.02)
+        return out
+    if s.get('line'):
+        add(snd.voice_level(snd.read(f"{d['input']}/{s['id']}.wav"), p['voice_lufs']))
+    r = sound_state(d).get(s['id'])
+    if s.get('foley') and r and not r['muted'] and r['take'] == os.path.basename(current_take(p, d, s)):
+        add(snd.level(snd.read(r['file']), fx_db(p, s), p['room_db'] + 10), 0.02)
+    return out
+
+
+def room_track(p, d, spans, total):
+    """Room tone over the whole cut. spans: (start, end, room or None) in samples. Shots that follow each other in the
+    same room (title cards between them included) share one unbroken tone."""
+    import numpy as np
+    import h3_sound as snd
+    st, out, runs = sound_state(d), np.zeros((total, 2)), []
+    for i, (a, b, room) in enumerate(spans):
+        if room == 'title':
+            before = runs[-1][2] if runs else None
+            after = next((x[2] for x in spans[i + 1:] if x[2] != 'title'), None)
+            room = before if before == after else None
+        if runs and runs[-1][2] == room:
+            runs[-1][1] = b
+        else:
+            runs.append([a, b, room])
+    x = int(0.15 * SR)  # overlap at a room change
+    for a, b, room in runs:
+        if room and f'room_{room}' in st:
+            a, b = max(0, a - x // 2), min(total, b + x // 2)
+            r = st[f'room_{room}']
+            tone = snd.room_tone(snd.read(r['file']), (b - a) / SR, float(p['room_db']), seed=r['seed'])
+            out[a:b] += snd.fades(tone[:b - a], 0.15)
+    return out
 
 
 # ---------------------------------------------------------------- review
@@ -473,13 +634,21 @@ def cmd_review(p, a):
                                 '-vf', 'scale=480:-2', fr], check=True)
                 frames.append(fr)
             r = {'take': os.path.basename(f), 'frames': frames}
-            acc, said = heard(f, s.get('line'))
+            import soundfile as sf
+            mix = f"{d['work']}/mix_{s['id']}.wav"
+            sf.write(mix, mix_shot(p, s, d, int(frame_count(f) / FPS * SR)), SR)
+            acc, said = heard(mix, s.get('line'))
             if s.get('line'):
                 r.update(words_ok=round(acc, 2), heard=said)
                 line = f'  words {acc:4.2f}  heard: {said}'
             else:  # no line: any speech here is foley murmur that got through
                 r.update(stray_speech=said)
                 line = f'  STRAY SPEECH: {said}' if said else '  no speech (ok)'
+            fx = sound_state(d).get(s['id'])
+            if s.get('foley') and s['sound'] == 'lock':
+                r['effects'] = fx
+                line += '\n' + ' ' * 9 + ('effects: ' + ('MISSING, run foley' if not fx or fx['take'] != r['take'] else 'MUTED (voices)' if fx['muted']
+                                                         else f"{'ok' if fx['ok'] else 'NOISY'} (hiss {fx['hiss']} dB, seed {fx['seed']})"))
             report[s['id']] = r
             rows.append(f"{s['id']:8s} {os.path.basename(f)}{line}")
     if a.stage == 'shots' and report:
@@ -503,6 +672,21 @@ def probe_size(f):
     return int(w), int(h)
 
 
+def static_loudness(p, src, pre):
+    """One fixed gain to p['loudness'] LUFS + a peak limiter. Single-pass loudnorm rides the level: it lifts every pause,
+    so the background swells between words. The limiter takes some loudness back, hence the repeated measurement."""
+    gain, got = 0.0, None
+    for _ in range(4):
+        chain = f"volume={gain:.2f}dB,alimiter=limit={10 ** (-1.5 / 20):.4f}:level=disabled"
+        err = subprocess.run(['ffmpeg', '-hide_banner', '-nostats', *src, '-filter_complex',
+                              f'{pre}{chain},ebur128[o]', '-map', '[o]', '-f', 'null', '-'], capture_output=True, text=True, check=True).stderr
+        got = float(re.findall(r'I:\s+(-?[\d.]+) LUFS', err)[-1])
+        if abs(p['loudness'] - got) < 0.2:
+            break
+        gain += p['loudness'] - got
+    return chain, got
+
+
 def cmd_assemble(p, a):
     d = dirs(p)
     clips, missing = [], []
@@ -510,6 +694,10 @@ def cmd_assemble(p, a):
         if s['type'] == 'shot':
             f = current_take(p, d, s)
             (clips if f else missing).append(f or s['id'])
+    stale = [s['id'] for s in p['shots'] if s['type'] == 'shot' and s['sound'] == 'lock' and s.get('foley') and s['id'] not in missing
+             and sound_state(d).get(s['id'], {}).get('take') != os.path.basename(current_take(p, d, s))]
+    if stale:
+        sys.exit(f'assemble: no effects for the current take of {stale}, run foley')
     if missing:
         sys.exit(f'assemble: shots not rendered yet: {missing}')
     if not clips:
@@ -527,13 +715,26 @@ def cmd_assemble(p, a):
             vf = (f"drawtext=fontfile={font}:text='{txt}':fontcolor=white:fontsize={h // 12}:x=(w-tw)/2:y=(h-th)/2,"
                   f"fade=t=in:st=0:d=0.4,fade=t=out:st={max(0, sec - 0.4):.2f}:d=0.4")
             cmd = ['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', f'color=c=black:s={w}x{h}:r={FPS}:d={sec}',
-                   '-f', 'lavfi', '-i', f'anullsrc=r={SR}:cl=stereo', '-t', f'{sec}', '-vf', vf]
+                   '-t', f'{sec}', '-vf', vf]
         else:
             cmd = ['ffmpeg', '-v', 'error', '-y', '-i', current_take(p, d, s),
                    '-vf', f'scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,fps={FPS}']
-        cmd += ['-c:v', 'libx264', '-crf', '16', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '256k', '-ar', str(SR), '-ac', '2', out]
+        cmd += ['-c:v', 'libx264', '-crf', '16', '-pix_fmt', 'yuv420p', '-an', out]
         subprocess.run(cmd, check=True)
         parts.append(out)
+    import numpy as np
+    import soundfile as sf
+    ends = np.cumsum([frame_count(x) for x in parts])
+    marks = [0] + [int(round(e / FPS * SR)) for e in ends]
+    track = np.zeros((marks[-1], 2))
+    spans = []
+    for s, i0, i1 in zip(p['shots'], marks, marks[1:]):
+        spans.append((i0, i1, 'title' if s['type'] == 'title' else s.get('room')))
+        if s['type'] == 'shot':
+            track[i0:i1] += mix_shot(p, s, d, i1 - i0)
+    track += room_track(p, d, spans, marks[-1])
+    mixwav = f'{tmp}/mix.wav'
+    sf.write(mixwav, track, SR, subtype='FLOAT')
     lst = f'{tmp}/list.txt'
     open(lst, 'w').write(''.join(f"file '{x}'\n" for x in parts))
     cut = f'{tmp}/cut.mp4'
@@ -544,21 +745,19 @@ def cmd_assemble(p, a):
     vf = f"fade=t=in:st=0:d={fade},fade=t=out:st={max(0, total - fade):.2f}:d={fade}" if fade else 'null'
     music = p.get('music') or {}
     final = f"{d['output']}/{p['name']}_trailer.mp4"
-    ln = f"loudnorm=I={p['loudness']}:TP=-1.5:LRA=11"
+    src, pre = ['-i', cut, '-i', mixwav], '[1:a]'
     if music.get('file'):
-        mdb = float(music.get('db', -16))
-        af = (f"[1:a]aloop=loop=-1:size=2e9,atrim=0:{total:.3f},volume={mdb}dB,afade=t=out:st={max(0, total - 2):.2f}:d=2[m];"
-              "[0:a]asplit=2[v][key];")
-        af += ("[m][key]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=400[md];" if music.get('duck', True)
-               else '[key]anullsink;[m]anull[md];')
-        af += f"[v][md]amix=inputs=2:duration=first:normalize=0,{ln}[a]"
-        cmd = ['ffmpeg', '-v', 'error', '-y', '-i', cut, '-i', music['file'], '-filter_complex', af,
-               '-map', '0:v', '-map', '[a]', '-vf', vf]
-    else:
-        cmd = ['ffmpeg', '-v', 'error', '-y', '-i', cut, '-af', ln, '-vf', vf]
-    cmd += ['-c:v', 'libx264', '-crf', '16', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '256k', '-ar', str(SR), final]
+        src += ['-i', music['file']]
+        pre = (f"[2:a]aloop=loop=-1:size=2e9,atrim=0:{total:.3f},volume={float(music.get('db', -16))}dB,"
+               f"afade=t=out:st={max(0, total - 2):.2f}:d=2[m];[1:a]asplit=2[v][key];")
+        pre += ("[m][key]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=400[md];" if music.get('duck', True)
+                else '[key]anullsink;[m]anull[md];')
+        pre += "[v][md]amix=inputs=2:duration=first:normalize=0,"
+    chain, got = static_loudness(p, src, pre)
+    cmd = ['ffmpeg', '-v', 'error', '-y', *src, '-filter_complex', f'{pre}{chain}[a]', '-map', '0:v', '-map', '[a]', '-vf', vf,
+           '-c:v', 'libx264', '-crf', '16', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '256k', '-ar', str(SR), final]
     subprocess.run(cmd, check=True)
-    print(f'assemble: {final} ({total:.1f} s, {len(parts)} parts, {w}x{h})')
+    print(f'assemble: {final} ({total:.1f} s, {len(parts)} parts, {w}x{h}, {got:.1f} LUFS)')
 
 
 # ---------------------------------------------------------------- status
@@ -596,7 +795,7 @@ def main():
     p = load_plan(a.plan)
     if a.cmd == 'graph':
         s = next((x for x in p['shots'] if x['id'] == a.shot), None) or sys.exit('graph: give a shot id')
-        print(json.dumps(graph(p, s, dirs(p)), indent=1))
+        print(json.dumps(graph(p, s, dirs(p), foley=True), indent=1))
         return
     {'init': cmd_init, 'tts': cmd_tts, 'shots': cmd_shots, 'foley': cmd_foley, 'review': cmd_review,
      'assemble': cmd_assemble, 'status': cmd_status}[a.cmd](p, a)

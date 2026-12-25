@@ -1,179 +1,18 @@
 """
 foley_nodes - ComfyUI nodes that make MMAudio foley usable under dialogue (docs/h3-trailer.md, ADR-0058).
 
-Why: MMAudio (video-to-audio) turns moving lips into speech-like murmur, even with "speech" in
-its negative prompt. While a face talks it makes murmur *instead of* the other sounds (footsteps
-only started once the mouth closed). Under a locked dialogue line that sounds like an echo or a
-second speaker, and in shots without dialogue like clipped words.
+- Mask Faces For Foley: blacks out faces (face_yolov8m) in the frames MMAudio sees. Otherwise moving lips make it
+  generate speech-like murmur instead of footsteps and impacts, whatever the negative prompt says.
+- MMAudio Sampler (any fps, synced): the stock sampler assumes 8/25 fps input and stretches the motion features of
+  short clips, so on 24 fps video every sound comes 0.1-0.2 s late. Needs ComfyUI-MMAudio.
+- Foley Level: high-pass and one constant gain. Nothing follows the signal, so the background can't pump.
 
-- Mask Faces For Foley: blacks out faces (face_yolov8m) in the frames MMAudio sees, so it follows
-  the body and the scene. The rendered video is not touched.
-- Audio Remove Voices: Demucs keeps every stem but vocals, so murmur that still gets through is dropped.
-  It also high-passes the rest (rumble/hum that "ambience" prompts and the separation leave), sets its
-  loudness, and can hold the steady bed (room tone, hiss) down while footsteps and impacts keep their level.
-
-Audio Remove Voices:
-
-Outputs: `no_voices` (sum of every Demucs stem except vocals) and `voices` (the removed part,
-for checking). Same length, sample rate and channel count as the input. Optional `target_lufs`
-sets the loudness of `no_voices` (BS.1770, pyloudnorm). The gain is capped by `max_gain_db`, so
-near-silence is not pumped up into Demucs artifacts, and the peak is kept under -1 dBFS.
-Needs the `demucs` package in the ComfyUI venv. The weights come from the Hugging Face cache
-(adefossez/HTDemucs, downloaded on first use).
 Mask Faces For Foley needs ultralytics and comfyui/models/ultralytics/bbox/face_yolov8m.pt.
 Installed to comfyui/custom_nodes/foley_nodes.py by scripts/install-comfyui-instances.sh.
 """
+import math
 import os
 import torch
-
-MODELS = ["htdemucs", "htdemucs_ft"]
-_cache = {}
-
-
-def _model(name):
-    if name not in _cache:
-        from demucs.pretrained import get_model
-        _cache.clear()
-        net = get_model(name)
-        net.eval()
-        _cache[name] = net
-    return _cache[name]
-
-
-def remove_voices(waveform, sr, model="htdemucs", device=None):
-    """waveform [B, C, T] -> (no_voices, voices), both [B, C, T] at sr."""
-    import torchaudio
-    from demucs.apply import apply_model
-    net = _model(model)
-    dev = device or torch.device("cpu")
-    msr = int(net.samplerate)
-    vi = list(net.sources).index("vocals")
-    keep, drop = [], []
-    for wav in waveform:
-        wav = wav[None] if wav.dim() == 1 else wav
-        ch, n = wav.shape[0], wav.shape[-1]
-        x = wav.float()
-        x = x.repeat(2, 1) if ch == 1 else x[:2]
-        if sr != msr:
-            x = torchaudio.functional.resample(x, sr, msr)
-        ref = x.mean(0)
-        mu, sd = ref.mean(), ref.std().clamp_min(1e-8)
-        with torch.no_grad():
-            src = apply_model(net.to(dev), ((x - mu) / sd)[None].to(dev), device=dev, split=True,
-                              overlap=0.25, progress=False)[0]
-        src = (src * sd).cpu()  # the mean offset is ~0 for audio; adding it to every stem would multiply it
-        voc = src[vi]
-        rest = src.sum(0) - voc
-        out = []
-        for y in (rest, voc):
-            if sr != msr:
-                y = torchaudio.functional.resample(y, msr, sr)
-            y = y[..., :n]
-            if y.shape[-1] < n:
-                y = torch.nn.functional.pad(y, (0, n - y.shape[-1]))
-            out.append(y.mean(0, keepdim=True) if ch == 1 else y)
-        keep.append(out[0])
-        drop.append(out[1])
-    return torch.stack(keep), torch.stack(drop)
-
-
-def set_loudness(w, sr, target_lufs, max_gain_db):
-    """w [B, C, T]: gain each item toward target_lufs, at most max_gain_db up, peak <= -1 dBFS."""
-    import pyloudnorm
-    meter = pyloudnorm.Meter(sr)
-    out = []
-    for x in w:
-        try:
-            cur = meter.integrated_loudness(x.T.numpy().astype("float64"))
-        except ValueError:  # shorter than one 400 ms block
-            cur = float("-inf")
-        gain = 0.0 if cur == float("-inf") else min(target_lufs - cur, max_gain_db)
-        y = x * 10 ** (gain / 20)
-        peak = float(y.abs().max())
-        if peak > 0.891:
-            y = y * (0.891 / peak)
-        out.append(y)
-    return torch.stack(out)
-
-
-def limit_bed(w, sr, bed_db, knee_db=10.0, hop_s=0.01, win_s=0.05, release_s=0.12):
-    """w [B, C, T]: pull the steady floor (20th percentile of 50 ms RMS: room tone, hiss) down to bed_db dBFS.
-    Gain is reduced only near the floor: parts >= floor + knee_db (footsteps, impacts) keep their level. The gain
-    opens at once (transients) and closes over release_s (no pumping). Never raises anything."""
-    import numpy as np
-    out = []
-    for x in w:
-        m = x.mean(0).double().numpy()
-        hop, win = int(sr * hop_s), int(sr * win_s)
-        pad = np.pad(m, (win // 2, win // 2))
-        n = len(m) // hop + 1
-        env = np.array([10 * np.log10((pad[i * hop:i * hop + win] ** 2).mean() + 1e-18) for i in range(n)])
-        live = env[env > -90]
-        floor = float(np.percentile(live, 20)) if len(live) else -200.0
-        cut = max(0.0, floor - bed_db)
-        if cut == 0:
-            out.append(x)
-            continue
-        g = -cut * np.clip((floor + knee_db - env) / knee_db, 0, 1)
-        a = np.exp(-hop_s / release_s)
-        for i in range(1, n):
-            if g[i] < g[i - 1]:
-                g[i] = a * g[i - 1] + (1 - a) * g[i]
-        gs = np.interp(np.arange(len(m)), np.arange(n) * hop, g)
-        out.append(x * torch.from_numpy(10 ** (gs / 20)).to(x.dtype))
-        print(f"[AudioRemoveVoices] bed floor {floor:.1f} dBFS -> {bed_db:.1f} (cut {cut:.1f} dB)")
-    return torch.stack(out)
-
-
-class AudioRemoveVoices:
-    CATEGORY = "audio"
-    RETURN_TYPES = ("AUDIO", "AUDIO")
-    RETURN_NAMES = ("no_voices", "voices")
-    FUNCTION = "run"
-    DESCRIPTION = ("Removes voices from audio with Demucs and keeps the rest (footsteps, room tone, effects). "
-                   "Use it on MMAudio foley before mixing it under dialogue: MMAudio makes speech-like murmur "
-                   "from moving lips.")
-
-    @classmethod
-    def INPUT_TYPES(cls):
-        return {"required": {
-            "audio": ("AUDIO",),
-            "model": (MODELS, {"default": "htdemucs", "tooltip": "htdemucs is fast; htdemucs_ft is 4x slower and a bit cleaner."}),
-            "unload_after": ("BOOLEAN", {"default": True, "tooltip": "Free the Demucs model from VRAM after the run."}),
-            "target_lufs": ("FLOAT", {"default": 0.0, "min": -70.0, "max": 0.0, "step": 0.5,
-                                      "tooltip": "Loudness of no_voices. 0 = leave the level alone. Dialogue lines sit near -21 LUFS; "
-                                                 "about -34 keeps effects under a line, -26 for shots without one."}),
-            "max_gain_db": ("FLOAT", {"default": 12.0, "min": 0.0, "max": 40.0, "step": 0.5,
-                                      "tooltip": "Most the level may go up, so near-silence isn't amplified into artifacts."}),
-            "highpass_hz": ("FLOAT", {"default": 80.0, "min": 0.0, "max": 400.0, "step": 5.0,
-                                      "tooltip": "Cut rumble/hum below this (24 dB/oct) before the level is set. 0 = off."}),
-            "bed_max_db": ("FLOAT", {"default": 0.0, "min": -90.0, "max": 0.0, "step": 1.0,
-                                     "tooltip": "After the loudness step, pull the steady floor (room tone, hiss) down to this dBFS; "
-                                                "footsteps and impacts keep their level. 0 = off. About -56 under a line, -48 without."}),
-        }}
-
-    def run(self, audio, model, unload_after, target_lufs=0.0, max_gain_db=12.0, highpass_hz=80.0, bed_max_db=0.0):
-        import comfy.model_management as mm
-        dev = mm.get_torch_device()
-        try:
-            rest, voc = remove_voices(audio["waveform"], int(audio["sample_rate"]), model, dev)
-        finally:
-            if unload_after:
-                for net in _cache.values():
-                    net.to("cpu")
-                _cache.clear()
-                mm.soft_empty_cache()
-        sr = audio["sample_rate"]
-        if highpass_hz > 0:
-            import torchaudio
-            for _ in range(2):
-                rest = torchaudio.functional.highpass_biquad(rest, int(sr), float(highpass_hz))
-        if target_lufs < 0:
-            rest = set_loudness(rest, int(sr), target_lufs, max_gain_db)
-        if bed_max_db < 0:
-            rest = limit_bed(rest.float(), int(sr), bed_max_db)
-        return ({"waveform": rest, "sample_rate": sr}, {"waveform": voc, "sample_rate": sr})
-
 
 FACE_MODEL = "face_yolov8m.pt"
 _face = {}
@@ -224,6 +63,101 @@ class MaskFacesForFoley:
         return (out, found)
 
 
-NODE_CLASS_MAPPINGS = {"AudioRemoveVoices": AudioRemoveVoices, "MaskFacesForFoley": MaskFacesForFoley}
-NODE_DISPLAY_NAME_MAPPINGS = {"AudioRemoveVoices": "Audio Remove Voices (Demucs)",
-                              "MaskFacesForFoley": "Mask Faces For Foley"}
+class FoleyLevel:
+    CATEGORY = "audio"
+    RETURN_TYPES = ("AUDIO",)
+    RETURN_NAMES = ("audio",)
+    FUNCTION = "run"
+    DESCRIPTION = ("High-pass, then one constant gain: the loud parts (95th percentile of 100 ms RMS) land at loud_parts_db, "
+                   "but the median never above max_floor_db. Nothing follows the signal, so the background can't pump.")
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        num = lambda v, lo, hi: ("FLOAT", {"default": v, "min": lo, "max": hi, "step": 0.5})
+        return {"required": {"audio": ("AUDIO",), "loud_parts_db": num(-34.0, -80.0, 0.0),
+                             "max_floor_db": num(-47.0, -100.0, 0.0), "highpass_hz": num(80.0, 0.0, 1000.0)}}
+
+    def run(self, audio, loud_parts_db, max_floor_db, highpass_hz):
+        import torchaudio.functional as AF
+        sr, w = audio["sample_rate"], audio["waveform"].float().cpu()
+        if highpass_hz > 0:
+            for q in (0.5412, 1.3066):  # 4th-order Butterworth
+                w = AF.highpass_biquad(w, sr, highpass_hz, q)
+        hop = max(1, min(int(sr * 0.1), w.shape[-1]))
+        n = w.shape[-1] // hop
+        rms = 10 * torch.log10(w.mean(1)[..., :n * hop].reshape(w.shape[0], n, hop).pow(2).mean(-1) + 1e-12)
+        gain = torch.minimum(loud_parts_db - rms.quantile(0.95, dim=1), max_floor_db - rms.quantile(0.5, dim=1))
+        return ({"waveform": w * (10 ** (gain / 20))[:, None, None], "sample_rate": sr},)
+
+
+def _resample(images, fps, rate, count):
+    """`count` frames at `rate` per second; the last frame is held past the end of the clip."""
+    t = (torch.arange(count) + 0.5) / rate
+    return images[(t * fps).long().clamp(max=images.shape[0] - 1)]
+
+
+class MMAudioSamplerSynced:
+    CATEGORY = "audio"
+    RETURN_TYPES = ("AUDIO",)
+    RETURN_NAMES = ("audio",)
+    FUNCTION = "run"
+    DESCRIPTION = ("MMAudio for a video of any frame rate. The stock sampler reads the frames as if they were 8 fps (content) "
+                   "and 25 fps (motion), and on short clips stretches the motion over the audio: sounds come late. This one resamples "
+                   "the frames and keeps the motion on time. Clips shorter than min_seconds hold their last frame.")
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {
+            "mmaudio_model": ("MMAUDIO_MODEL",),
+            "feature_utils": ("MMAUDIO_FEATUREUTILS",),
+            "images": ("IMAGE",),
+            "fps": ("FLOAT", {"default": 24.0, "min": 1.0, "max": 120.0, "step": 0.001}),
+            "prompt": ("STRING", {"default": "", "multiline": True}),
+            "negative_prompt": ("STRING", {"default": "", "multiline": True}),
+            "steps": ("INT", {"default": 25, "min": 1, "max": 200}),
+            "cfg": ("FLOAT", {"default": 4.5, "min": 1.0, "max": 20.0, "step": 0.1}),
+            "seed": ("INT", {"default": 0, "min": 0, "max": 0xffffffffffffffff}),
+            "min_seconds": ("FLOAT", {"default": 5.0, "min": 0.0, "max": 30.0, "step": 0.1}),
+        }}
+
+    def run(self, mmaudio_model, feature_utils, images, fps, prompt, negative_prompt, steps, cfg, seed, min_seconds):
+        import comfy.model_management as mm
+        import torch.nn.functional as F
+        import nodes
+        lib = nodes.NODE_CLASS_MAPPINGS["MMAudioSampler"].sample.__globals__  # ComfyUI-MMAudio's own helpers
+        seconds = images.shape[0] / fps
+        # MMAudio stretches the motion features (8 frames per segment) over the whole audio. In training that is 24 segments
+        # for 8 s, so keep 3 segments per second; the stock count is lower on short clips and every sound comes late.
+        segments = math.ceil(max(seconds, min_seconds) * 3 - 1e-6)
+        length = segments / 3
+        dev, off = mm.get_torch_device(), mm.unet_offload_device()
+
+        def prep(rate, count, size, crop):
+            x = _resample(images, fps, rate, count)[..., :3].permute(0, 3, 1, 2)
+            h, w = x.shape[2:]
+            to = (size, size) if not crop else (size, round(w * size / h)) if w >= h else (round(h * size / w), size)
+            x = torch.cat([F.interpolate(b.to(dev).float(), to, mode="bicubic", antialias=True).clamp(0, 1) for b in x.split(32)])
+            top, left = (x.shape[2] - size) // 2, (x.shape[3] - size) // 2
+            return x[:, :, top:top + size, left:left + size][None]
+        content, motion = prep(8.0, int(8 * length + 1e-6), 384, False), prep(25.0, 8 * segments + 8, 224, True) * 2 - 1
+        cfg_seq = mmaudio_model.seq_cfg
+        cfg_seq.duration = length
+        mmaudio_model.update_seq_lengths(cfg_seq.latent_seq_len, content.shape[1], 8 * segments)
+        feature_utils.to(dev)
+        mmaudio_model.to(dev)
+        try:
+            wave = lib["generate"](content, motion, [prompt], negative_text=[negative_prompt], feature_utils=feature_utils,
+                                   net=mmaudio_model, fm=lib["FlowMatching"](min_sigma=0, inference_mode="euler", num_steps=steps),
+                                   rng=torch.Generator(device=dev).manual_seed(seed), cfg_strength=cfg).float().cpu()
+        finally:
+            mmaudio_model.to(off)
+            feature_utils.to(off)
+            mm.soft_empty_cache()
+        return ({"waveform": wave[..., :round(seconds * 44100)], "sample_rate": 44100},)
+
+
+NODE_CLASS_MAPPINGS = {"MaskFacesForFoley": MaskFacesForFoley,
+                       "MMAudioSamplerSynced": MMAudioSamplerSynced, "FoleyLevel": FoleyLevel}
+NODE_DISPLAY_NAME_MAPPINGS = {"MaskFacesForFoley": "Mask Faces For Foley",
+                              "MMAudioSamplerSynced": "MMAudio Sampler (any fps, synced)",
+                              "FoleyLevel": "Foley Level (constant gain)"}

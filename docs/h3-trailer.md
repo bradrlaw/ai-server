@@ -10,17 +10,20 @@ reference-to-video. Characters and voices stay consistent from shot to shot beca
   (`GeiruAudioSplitter` → `LTXVConcatAVLatent`). H3 lip-syncs to it and cannot change the voice or
   the words.
 - **Silence:** shots without a line are locked to silence, so H3 never invents speech.
-- **Sound effects:** locking replaces all of H3's own audio. MMAudio adds foley from the rendered frames.
-  MMAudio also turns moving lips into speech-like murmur, which sounds like an echo or a second speaker,
-  and its negative prompt doesn't stop it. While a face talks it makes *only* murmur: footsteps started
-  after the last word. Two nodes in `scripts/comfyui-foley-node.py` fix this:
-  - **Mask Faces For Foley** blacks out faces (face_yolov8m, box ×1.5) in the frames MMAudio sees. The
-    rendered video keeps its faces. About 10 s per shot on CPU, less on the GPU.
-  - **Audio Remove Voices** (Demucs, about 3 s per shot) drops any voice that gets through. It also cuts
-    rumble and hum below 80 Hz, then sets the effects to a target loudness with the gain capped at +12 dB.
-    Last it holds the steady bed (room tone, hiss) down to `foley_bed_db` while footsteps and impacts keep
-    their level; a loudness target alone made a constant room tone as loud as sparse footsteps.
-  The result is mixed under the voice.
+- **Sound effects:** locking replaces all of H3's own audio, so MMAudio makes the effects from the rendered frames.
+  Nothing in the chain is tuned per clip:
+  - **Faces are blacked out** in the frames MMAudio sees (Mask Faces For Foley). Moving lips otherwise make it
+    generate murmur *instead of* footsteps. The video keeps its faces.
+  - **Timing:** the stock MMAudio node puts sounds 0.1-0.2 s late on short 24 fps clips. MMAudio Sampler (any fps,
+    synced) fixes that.
+  - **Several takes, best one kept:** 4 seeds are scored for murmur, hiss and agreement on *when* things happen.
+    Sounds that follow visible motion land at the same time for every seed; invented extras don't.
+  - **Footsteps with the feet out of frame:** no seed can see them, so they are placed on the head bob of the walk
+    (one step per bob). `hits` in the shot sets the times by hand for anything else.
+- **Room tone:** each entry in `rooms` becomes one steady tone, shaped like an MMAudio recording of that place. It
+  runs unbroken across consecutive shots in the same room.
+- **Constant gains only.** Demucs separation, a bed limiter and single-pass loudnorm were all tried and removed:
+  each made a quiet background swell and pump.
 
 Measured in the pilot (WavLM speaker similarity, 1.0 = identical):
 
@@ -34,7 +37,7 @@ Measured in the pilot (WavLM speaker similarity, 1.0 = identical):
 
 | Piece | Where |
 |---|---|
-| ComfyUI nodes | geiru_cutting_room (audio lock), ComfyUI-MMAudio, Mask Faces For Foley + Audio Remove Voices (`custom_nodes/foley_nodes.py`, needs ultralytics + `models/ultralytics/bbox/face_yolov8m.pt`), core H3 nodes |
+| ComfyUI nodes | geiru_cutting_room (audio lock), ComfyUI-MMAudio, Mask Faces For Foley, MMAudio Sampler (any fps, synced) and Foley Level (`custom_nodes/foley_nodes.py`, needs ultralytics + `models/ultralytics/bbox/face_yolov8m.pt`), core H3 nodes |
 | H3 models | `minimax_h3_ref2va_pruned_int8_convrot`, `qwen3vl_32b_minimax_h3_nvfp4_awq` text encoder, video int8 / audio fp32 VAEs |
 | Speed LoRAs | `h3/minimax_h3_ref2v_turbo_8step_v1.0_768p_…rank_64_bf16` (default) or `…turbo_4step_v0.1…` |
 | TTS | venv `venvs/tts-chatterbox` (torch 2.6 cu124, runs on the Titan X sm_52); weights `comfyui/models/TTS/chatterbox/English/` |
@@ -66,7 +69,7 @@ $PY $T init plan.json                 # validate, copy refs to ComfyUI input, sh
 $PY $T tts plan.json                  # one wav per line (Titan X, ~5-10 s per line after a ~30 s load)
 $PY $T review plan.json --stage tts   # words heard (Whisper) + voice match per line; redo bad lines
 $PY $T shots plan.json                # render every shot that has no take yet (ComfyUI queue)
-$PY $T foley plan.json                # optional: new sound for the current takes, no video re-render (~30 s/shot)
+$PY $T foley plan.json                # optional: new effects for the current takes, no video re-render (~40 s/shot)
 $PY $T review plan.json --stage shots # words heard in the mixed shot + contact sheet (3 frames/shot)
 $PY $T assemble plan.json             # cut, title cards, optional music bed with ducking, loudness
 $PY $T status plan.json               # lengths, takes, which take is used
@@ -74,8 +77,9 @@ $PY $T status plan.json               # lengths, takes, which take is used
 
 - **Redo a line:** change its `tts` settings or `seed`, then run `tts --only s03 --redo`. Re-render the
   shot afterwards, because its length and lip sync follow the line.
-- **New sound only:** change `foley` / `foley_lufs` / `seed`, then run `foley --only s03`. It keeps the frames
-  of the current take and adds a new take with fresh foley.
+- **New sound only:** change `foley` (or `hits`), then run `foley --only s03`. `--redo` tries new seeds with the
+  same text. The video is not touched. `shots` runs this step by itself for new takes.
+- **Levels only** (`voice_lufs`, `fx_db`, `room_db`, `loudness`): just run `assemble` again.
 - **Re-roll a shot:** change its `seed` (or `scene`), then run `shots --only s03 --redo`. Each run adds a
   take (`s03_00002_.mp4`). The newest take is used unless the shot sets `"take": N`.
 
@@ -94,6 +98,7 @@ Final files are visible in the ComfyUI UI and filebrowser.
   "instance": "open",
   "aspect": "16:9 (Widescreen)", "megapixels": 0.4, "turbo": "8step",
   "style": "Cinematic trailer look, realistic skin, natural lip sync.",
+  "rooms": {"locker": "quiet empty locker room, faint ventilation", "stadium": "open air stadium at dawn, light wind"},
   "characters": {
     "hero": {
       "who": "the man", "description": "short dark hair, wearing a grey hoodie",
@@ -105,10 +110,10 @@ Final files are visible in the ComfyUI UI and filebrowser.
   },
   "shots": [
     {"id": "s01", "speaker": "hero", "scene": "sits in an empty locker room, interview, medium close-up",
-     "line": "Nobody gave me a chance.", "foley": "quiet room tone", "seed": 101},
+     "line": "Nobody gave me a chance.", "room": "locker", "seed": 101},
     {"id": "t01", "type": "title", "text": "THIS SPRING", "seconds": 2},
     {"id": "s02", "characters": ["hero"], "scene": "runs up stadium stairs at dawn, wide shot",
-     "seconds": 3, "foley": "footsteps on concrete, heavy breathing, wind"}
+     "seconds": 3, "room": "stadium", "foley": "running footsteps on concrete"}
   ],
   "music": {"file": "music/bed.mp3", "db": -16, "duck": true}
 }
@@ -126,13 +131,13 @@ Paths are relative to the plan file.
 | `turbo` | `8step` | `8step` (euler/beta, shift 12/3; follows the words better) or `4step` (res_multistep, ~40% faster) |
 | `lead` / `tail` | `0.25` / `0.5` | Seconds of silence before and after each line |
 | `shot_seconds` | `3.0` | Length of shots without a line |
-| `voice_db` | `-3` | Voice level in the shot mix |
-| `foley_lufs` | `-34` | Foley loudness under a line (lines sit near -21 LUFS) |
-| `foley_lufs_no_line` | `-26` | Foley loudness in shots without a line (a per-shot `foley_lufs` overrides both) |
-| `foley_bed_db` | `-56` | Steady floor (room tone, hiss) under a line is held down to this dBFS; footsteps and impacts keep their level |
-| `foley_bed_db_no_line` | `-48` | The same without a line (a per-shot `foley_bed_db` overrides both) |
-| `foley_negative` | speech, music, …, static, hiss | MMAudio negative prompt (the hiss words cut MMAudio's static swells ~6 dB) |
-| `loudness` | `-14` | Final LUFS (loudnorm) |
+| `rooms` | `{}` | Name → description of the background sound of a place. Shots point to it with `room` |
+| `voice_lufs` | `-24` | Loudness of each line in the mix |
+| `fx_db` / `fx_db_no_line` | `-34` / `-28` | Level of the loud parts of the effects (dBFS), with and without a line. A shot's own `fx_db` overrides both |
+| `room_db` | `-57` | Room tone level (dBFS) before the final loudness step |
+| `fx_candidates` | `4` | MMAudio takes per shot and room. A second batch runs if none is clean and in sync |
+| `foley_negative` | speech, music, …, static, hiss | MMAudio negative prompt |
+| `loudness` | `-16` | Final LUFS (one constant gain plus a peak limiter) |
 | `fade` | `0.4` | Fade in/out of the whole cut |
 
 **Character fields:**
@@ -149,9 +154,11 @@ Paths are relative to the plan file.
 - `characters` and/or `speaker`: who is in the shot. The speaker is added to `characters`.
 - `scene`: the action, framing and camera.
 - `line`: one sentence or two. It sets the shot length (≤ ~10 s; split longer lines into two shots).
-- `foley`: sounds for MMAudio: footsteps, room tone, wind, impacts. Leave it out for a dry voice. **No
-  voices** ("chatter", "crowd talking", "people laughing"): they are removed anyway and only leave artifacts.
-  Name concrete sounds; "ambience" alone mostly gives low hum.
+- `room`: a name from `rooms`. The background goes here, not in `foley`.
+- `foley`: the sounds of the *action* only: footsteps, ball, impacts, door. Name concrete sounds. No voices. Leave it
+  out if nothing visible makes a sound.
+- `hits`: seconds at which the sounds must land, e.g. `[0.4, 1.0, 1.65]`. Only needed when `foley` reports `TIMING
+  UNSURE`. `false` turns off head-bob placement for footsteps.
 - `seconds` or `frames`: length of shots without a line. Frames snap up to 5 + 17k.
 - `sound`: `lock` (default) or `native`. `native` lets H3 make its own sound. Only for shots without
   a line, and H3 may invent speech.

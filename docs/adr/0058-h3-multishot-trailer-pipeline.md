@@ -26,9 +26,9 @@ similarity is WavLM-sv cosine against the real voice:
 
 ## Decision
 - **Pipeline:** `scripts/h3_trailer.py` runs it from a JSON plan, documented in `docs/h3-trailer.md`:
-  script → voice-clone TTS per line → one ComfyUI shot per line with the line locked → MMAudio foley
-  from the rendered frames, voices removed, mixed under the voice → ffmpeg cut with title cards, an optional ducked
-  music bed and loudness normalisation. Review uses Whisper (words heard) and WavLM (voice match), and
+  script → voice-clone TTS per line → one ComfyUI shot per line with the line locked → MMAudio effects
+  from the rendered frames → cut with title cards, one room tone per place, an optional ducked music bed and a
+  constant final gain. Review uses Whisper (words heard) and WavLM (voice match), and
   makes a contact sheet. Shots re-roll as numbered takes.
 - **Voice lock:** core `MiniMaxH3ReferenceToVideo` LATENT + `GeiruAudioSplitter` audio_latent (mask 0)
   → `LTXVConcatAVLatent`. Shots without a line are locked to silence, so H3 never invents speech.
@@ -43,25 +43,21 @@ similarity is WavLM-sv cosine against the real voice:
   - subprocess calls are ffmpeg and xdg-open only, without a shell.
   - `torch.load` uses `weights_only=True`.
   - Model downloads come only from Hugging Face.
-- **Foley without voices:** MMAudio turns moving lips into speech-like murmur, even with "speech" in its negative
-  prompt. Under a line it sounded like an echo or a second speaker; in a silent shot, like clipped words.
-  - Shot 1's "room tone" was 99.9% voice by Demucs stems.
-  - A stronger negative prompt didn't help. Neither did dropping the image features (`mask_away_clip`).
-    Text-only foley still left 46% voice and loses sync.
-  - So foley goes through a new local node, Audio Remove Voices
-    (`scripts/comfyui-foley-node.py`, Demucs htdemucs, ~3 s per shot). It keeps all stems except vocals.
-  - Removing the voice did not bring back the other sounds. In the hallway shot MMAudio made only voice while
-    the lips moved; the footsteps started after the last word (-65 to -72 dB before, about -40 after).
-    With the faces blacked out in MMAudio's frames (face_yolov8m, box ×1.5; node Mask Faces For Foley in the
-    same file) the footsteps ran the whole clip and the voice stem fell to about -83 dB. The video keeps its faces.
-  - The "buzz" left after a line was almost all below 200 Hz (hum from the "ambience" prompt plus separation
-    leftovers). Audio Remove Voices high-passes the effects at 80 Hz (24 dB/oct); footsteps stay.
-  - A loudness target alone set a steady room tone as loud as sparse footsteps (-38 dB, 5 dB under the voice), and
-    raised MMAudio's hiss swells between words. The node now holds the steady floor (20th percentile of 50 ms RMS)
-    down to -56 dBFS under a line (-48 without), with a 10 dB knee so footsteps keep their level. "static, hiss,
-    white noise, crackle" in the negative prompt cut the hiss ~6 dB more.
-  - The node then sets the effects loudness: -34 LUFS under a line (lines sit near -21) and -26 LUFS
-    without one. The gain is capped at +12 dB, so near-silence is not amplified into artifacts.
+- **Effects (MMAudio):**
+  - *Faces are masked* in the frames MMAudio sees. Moving lips otherwise make it generate murmur instead of the
+    action, whatever the negative prompt says. Masked: no speech in 8 of 8 takes. Unmasked: speech in 4 of 4.
+  - *Constant gains only.* Cleanup steps were the cause of the pumping background. Standard deviation of the level in
+    a pause: raw MMAudio 0.7 dB, after Demucs 1.5, after a loudness target 1.7, after a bed limiter 3.4. Single-pass
+    loudnorm added more. All four are gone.
+  - *Several seeds, scored* (speech, hiss between events, agreement on event times). Hiss, room noise and extra
+    sounds depend on the seed.
+  - *Timing.* The stock ComfyUI-MMAudio sampler reads 24 fps frames as 25 fps, and on short clips it stretches the
+    motion features over the whole audio. Our sampler resamples and keeps 3 motion segments per second, as in
+    training. Bounces of a dribbled ball in one shot (12 seeds): F1 within 0.1 s 0.87, against 0.70 stock (6 seeds).
+  - *Footsteps with the feet out of frame* stay random with any sampler (F1 0.34). They are placed on the head bob
+    of the walk instead. Applied only when the bob is regular; otherwise the plan can give `hits`.
+- **Room tone:** noise shaped by the median spectrum of an MMAudio recording of the place, one unbroken tone per room.
+  Using recordings directly brings swells, a loop point and a jump at every cut.
 - **Per-shot UI workflow:** saved locally in ComfyUI (`h3trailer/h3_trailer_shot`), with titled INPUT
   nodes, for hand-made shots. It is not an MCP tool.
 - **Agent use:** a personal Copilot CLI skill (`~/.copilot/skills/h3-trailer/SKILL.md`) drives the
@@ -75,8 +71,10 @@ similarity is WavLM-sv cosine against the real voice:
   takes about 2-2.5 h of rendering on one V100.
 - Negative: wardrobe can still drift between shots, although the same refs and the description in
   every prompt mostly hold it. One speaker per shot.
-- Negative: two more venv packages in comfyui-048 (demucs, s3tokenizer, conformer), installed under a
+- Negative: three more venv packages in comfyui-048 (demucs for voice-sample prep, s3tokenizer, conformer), installed under a
   torch/numpy/transformers constraint, and ~6 GB for the TTS venv.
+- Negative: the effects chain was tuned by ear and measurement on three shots of one character. Shots with several
+  people, running or other actions are untested.
 - Follow-ups:
   - Chained context (geiru_context_suite, Keystone) for continuous shots longer than one H3 window.
   - Multi-speaker shots.

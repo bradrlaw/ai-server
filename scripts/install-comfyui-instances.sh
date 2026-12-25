@@ -49,9 +49,9 @@ install -m 0644 -o brad -g brad "$SRC/comfyui-minimax-h3-fp16-node.py" "$COMFY/c
 echo "==> Installing the Qwen-Image fp16 fix (custom node; active only with --fp16-unet)"
 install -m 0644 -o brad -g brad "$SRC/comfyui-qwen-image-fp16-node.py" "$COMFY/custom_nodes/qwen_image_fp16_fix.py"
 
-echo "==> Installing the foley nodes (Mask Faces For Foley + Audio Remove Voices; MMAudio under dialogue, ADR-0058)"
+echo "==> Installing the foley nodes (face mask, synced MMAudio sampler, constant-gain level; MMAudio under dialogue, ADR-0058)"
 install -m 0644 -o brad -g brad "$SRC/comfyui-foley-node.py" "$COMFY/custom_nodes/foley_nodes.py"
-rm -f "$COMFY/custom_nodes/audio_remove_voices.py"  # old name of foley_nodes.py; both would register AudioRemoveVoices
+rm -f "$COMFY/custom_nodes/audio_remove_voices.py"  # old name of foley_nodes.py
 
 echo "==> Stopping & disabling the old single-instance comfyui.service (if present)"
 systemctl stop    comfyui.service 2>/dev/null || true
