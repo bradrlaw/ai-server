@@ -1180,7 +1180,8 @@ V100s; `cn` for coder-next was removed with it, ADR-0044). Verified 2026-07-02: 
 P100 died (2026-07-27) idx0 is the 12 GB Titan X stopgap. `small` was the dense 12B until
 2026-12-14 and is now Qwen4-35B-A3B with its routed experts in host RAM (ADR-0046): ~6.9 GB at
 128k, 9.1 GB with heavy-coding's 2 × 128k slots. `small` answers immediately (thinking off via
-`--reasoning-budget 0`, which also ignores a per-request `reasoning_effort`).
+`--reasoning-budget 0`, which also ignores a per-request `reasoning_effort`). `small-uncensored` has the same
+layout with the Heretic v3 weights since 2026-12-26 (ADR-0059).
 
 **Gemma-4 note:** Gemma-4 is a **hybrid reasoning** model (thoughts land in `reasoning_content`).
 `small` sets `--reasoning-budget 0` to skip thinking for snappy chat. The Gemma slots use QAT UD-Q4_K_XL (unsloth) — 4-bit quality
@@ -1336,7 +1337,7 @@ output tokens; **non-thinking** models don't, so their output cap can be smaller
 | `big`        | 262144 | yes | 163840 | 32768 | 196608 (~65k spare) |
 | `flash`      | 524288 (Strata) | yes (effort high) | 262144 | 32768 | 294912 (prompt capped for prefill time) |
 | `small`      | 131072 | **no** | 118784 |  8192 | 126976 (~4k spare; prefill ~240 t/s, ADR-0046) |
-| `small-uncensored` | 32768 | yes | 20480 | 8192 | 28672 (~4k spare) |
+| `small-uncensored` | 131072 | **no** | 118784 | 8192 | 126976 (~4k spare; same layout as `small`, ADR-0059) |
 | `chat-uncensored` | 196608 | yes | 147456 | 32768 | 180224 (~16k spare; same layout as `chat`, ADR-0047) |
 | *(other)*    | — | — | 32768 | 8192 | conservative fallback |
 

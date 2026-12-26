@@ -44,7 +44,7 @@ BASE_URL="${AISERVER_BASE_URL:-${COPILOT_PROVIDER_BASE_URL:-http://127.0.0.1:400
 #     big        262144  reasoning  (Qwen3.8-27B UD-Q8_K_XL + MTP, dual-V100, q8 KV)
 #     flash      524288  reasoning  (Qwen3.8-Flash-Next 125B MoE on Strata, 512K, vision; ADR-0033)
 #     small      131072  NON-thinking (Qwen4-35B-A3B, experts in host RAM, idx0 Titan X; ~25 t/s, ~240 t/s prefill; ADR-0046)
-#     small-uncensored 32768 reasoning (Gemma-4-12B uncensored, idx0 Titan X)
+#     small-uncensored 131072 NON-thinking (Qwen4-35B-A3B Heretic v3, same layout as small, idx0; ADR-0059)
 #     chat-uncensored 196608 reasoning  (Qwen4-35B-A3B Heretic v3, same layout as chat, idx1; effort low; ADR-0047)
 budget_for() {
   case "$1" in
@@ -58,7 +58,7 @@ budget_for() {
   flash)      def_prompt=262144; def_output=32768 ;;
   chat-uncensored) def_prompt=147456; def_output=32768 ;;   # same ctx as chat (196608)
   small)      def_prompt=118784; def_output=8192  ;;   # 126976 <= 131072 (~4k spare); prefill ~240 t/s, so a cold 100k prompt takes ~7 min
-  small-uncensored) def_prompt=20480;  def_output=8192  ;;   # Gemma 12B on Titan X, ctx 32768 (20480+8192, ~4k spare)
+  small-uncensored) def_prompt=118784; def_output=8192  ;;   # same ctx as small (131072)
   *)          def_prompt=32768;  def_output=8192  ;;  # conservative fallback for unlisted models
   esac
 }
@@ -96,7 +96,7 @@ export SEARCH_SUBAGENT_MODEL="${SEARCH_SUBAGENT_MODEL-small}"
 
 # Server-side default effort per model (config/llama-swap.base.yaml, config/strata/flash.json)
 # and the extra per-effort /model entries. chat-uncensored mirrors chat
-# (Qwen4, pinned low); small-uncensored only honours on/off.
+# (Qwen4, pinned low); small and small-uncensored never think (--reasoning-budget 0).
 default_effort_for() {
   case "$1" in
     flash) echo high ;;
@@ -109,7 +109,6 @@ efforts_for() {
   case "$1" in
     flash|coding|big) echo "none low medium high xhigh" ;;
     chat|chat-uncensored) echo "none high xhigh" ;;   # Qwen4's template has no medium (low is the default)
-    small-uncensored) echo "none" ;;
     *) echo "" ;;
   esac
 }

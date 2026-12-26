@@ -46,8 +46,8 @@ Read this first, then the detailed docs:
   - **idx0 is a stopgap:** the original Tesla P100-16GB (sm_60) died 2026-07-27 with an uncorrectable
     HBM/ECC failure and was replaced by a spare 12 GB GTX Titan X (Maxwell sm_52). The Titan X can't run
     sm_70 kernels and **crashes on the llama.cpp MTP `draft-mtp` path**, so idx0 models run without MTP.
-    Since 2026-12-14 `small` is Qwen4-35B-A3B with its routed experts in host RAM (`--cpu-moe`,
-    ADR-0046); `small-uncensored` is still dense Gemma-4-12B at 32k. With a 16 GB+ card at idx0,
+    `small` (since 2026-12-14, ADR-0046) and `small-uncensored` (since 2026-12-26, ADR-0059) are
+    Qwen4-35B-A3B with their routed experts in host RAM (`--cpu-moe`). With a 16 GB+ card at idx0,
     move expert layers back onto the GPU and retry MTP.
 - **No automatic updates (ADR-0040).** unattended-upgrades is off and the NVIDIA `*580-server*` stack
   is `apt-mark hold`ed (an unattended driver bump on 2026-07-25 broke NVML until a reboot). Never
@@ -123,7 +123,8 @@ Read this first, then the detailed docs:
   engram, 192k ctx, vision, idx2; replaced Qwen3.6-35B-A3B 2026-12-13, ADR-0042; llama-swap alias
   `qwen4`; LiteLLM virtual `qwen4-high` = `chat` at effort high), `big` (Qwen3.8-27B UD-Q8_K_XL **+ MTP**, dual-V100, 256k), `small` + `small-uncensored`
   (idx0 Titan X stopgap, MTP disabled; `small` = Qwen4-35B-A3B with experts in host RAM, thinking off,
-  128k ctx, ~25 t/s, ADR-0046; `small-uncensored` = Gemma-4-12B uncensored, 32k; `small` was Gemma-4-12B
+  128k ctx, ~25 t/s, ADR-0046; `small-uncensored` = the same layout with the Heretic v3 weights of `chat-uncensored`, ADR-0059,
+  Gemma-4-12B uncensored at 32k until 2026-12-26; `small` was Gemma-4-12B
   until 2026-12-14 and named `fast` until 2026-08-24), `flash`
   (Qwen3.8-Flash-Next 125B MoE UD-Q4_K_XL on the **Strata** engine, `config/strata/flash.json`,
   dual-V100, 512k ctx, ~90 s load, ADR-0033; the long-running agentic coder and plan-build's default
