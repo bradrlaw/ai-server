@@ -12,6 +12,7 @@ Run with the ComfyUI venv (it has faster-whisper, WavLM and soundfile for `revie
   $PY scripts/h3_trailer.py review plan.json --stage shots  # words heard in the mixed shot + contact sheet
   $PY scripts/h3_trailer.py music  plan.json          # score from music.prompt (ACE-Step 1.5)
   $PY scripts/h3_trailer.py assemble plan.json
+  $PY scripts/h3_trailer.py upscale plan.json [--both]      # 2x the finished shots, then: assemble plan.json --upscaled
   $PY scripts/h3_trailer.py status plan.json
   $PY scripts/h3_trailer.py graph  plan.json s01      # print one shot's ComfyUI API graph
 
@@ -23,7 +24,7 @@ cleanest one whose timing agrees with the picture is used. Each room gets one st
 cut. Every level is a constant gain (h3_sound.py). A shot with `continues` picks up the previous shot's last frames
 (Geiru Context), so both play as one take. See docs/h3-trailer.md for the plan format.
 """
-import argparse, glob, json, math, os, re, shutil, subprocess, sys, threading, time, urllib.request, wave, zlib
+import argparse, ctypes, glob, json, math, os, re, shutil, signal, subprocess, sys, threading, time, urllib.request, wave, zlib
 
 ROOT = '/srv/ai'
 WORK = f'{ROOT}/var/h3-trailer/projects'
@@ -36,6 +37,8 @@ FONT = '/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf'
 FACE_MODEL = f'{ROOT}/comfyui/models/ultralytics/bbox/face_yolov8m.pt'
 HELD, DROP = 22, 17  # a continuing shot starts on the 22 frames before the join; the 17 after it are thrown away
 MUSIC_MODEL = 'ace_step_1.5_turbo_aio.safetensors'
+UPSCALE_NODES = f'{ROOT}/comfyui/custom_nodes_h3up'  # only the upscale server loads these packs
+UPSCALE_MODEL = 'minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors'
 MAX_FRAMES = 245  # ~10 s; longer lines should be split over two shots
 TURBO = {'8step': 'h3/minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_resized_avg_rank_64_bf16.safetensors',
          '4step': 'h3/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors'}
@@ -44,6 +47,7 @@ DEFAULTS = {'instance': 'open', 'aspect': '16:9 (Widescreen)', 'megapixels': 0.4
             'fx_candidates': 4, 'rooms': {},
             'foley_negative': 'speech, talking, voice, singing, music, narration, static, hiss, white noise, crackle',
             'style': 'Cinematic trailer look, realistic skin, natural lip sync.',
+            'upscale': {'scale': '2x', 'steps': 4, 'start_noise': 63.0},
             'language': 'English', 'loudness': -16, 'fade': 0.4}
 
 
@@ -54,6 +58,7 @@ def load_plan(path):
     base = os.path.dirname(os.path.abspath(path))
     for k, v in DEFAULTS.items():
         p.setdefault(k, v)
+    p['upscale'] = {**DEFAULTS['upscale'], **p['upscale']}
     if not re.fullmatch(r'[A-Za-z0-9_-]+', p.get('name', '')):
         sys.exit('plan.name must be letters, digits, _ or -')
     if p['instance'] not in INSTANCES:
@@ -435,7 +440,7 @@ def graph(p, s, d, foley=False):
             'latent': ['lock', 0], 'previous_shot': ['before', 0], 'head_frames': HELD + DROP, 'drop_last': DROP, 'drop_first': 0,
             'hold_audio': False, 'first_shot': 1, 'audio_drop_last': 0, 'audio_feather_ticks': 0, 'degradation_protection': False}}
         g['sample']['inputs']['latent_image'] = ['hold', 0]
-    if tail:
+    if tail or not foley:  # for the shot that continues this one, and for `upscale`
         n = max([int(x[:-5].rsplit('_', 1)[1]) for x in takes(d, s['id'])], default=0) + 1
         g['keep'] = {'class_type': 'GeiruSaveLatent', 'inputs': {
             'latent': ['sample', 0], 'filename_prefix': f"{d['rel']}/latents/{s['id']}", 'clip_index': n}}
@@ -520,9 +525,8 @@ def render_on(p, s, d, inst):
         os.remove(f)
     ok, err = render(q, g)
     if ok:
-        if s.get('next'):
-            os.makedirs(f"{d['output']}/latents", exist_ok=True)
-            shutil.move(f"{o['output']}/latents/{s['id']}_{n:05d}.safetensors", f"{d['output']}/latents/{s['id']}_{n:05d}.safetensors")
+        os.makedirs(f"{d['output']}/latents", exist_ok=True)
+        shutil.move(f"{o['output']}/latents/{s['id']}_{n:05d}.safetensors", f"{d['output']}/latents/{s['id']}_{n:05d}.safetensors")
         shutil.move(takes(o, s['id'])[-1], f"{d['output']}/{s['id']}_{n:05d}_.mp4")
     return ok, err
 
@@ -584,6 +588,171 @@ def render_shots(p, a):
         w.join()
     if failed:
         print(f'shots: not rendered: {failed}', flush=True)
+
+
+# ---------------------------------------------------------------- upscale
+
+def up_file(d, take):
+    return f"{d['output']}/up/{os.path.basename(take)}"
+
+
+def up_key(p, d, s):
+    """What an upscaled shot was made from. It includes the shots before it in a longer take: their detail carries over."""
+    before = whole_take(p, s)
+    before = before[:[x['id'] for x in before].index(s['id']) + 1]
+    return {**p['upscale'], 'takes': [os.path.basename(current_take(p, d, x) or '') for x in before]}
+
+
+def up_state(d):
+    f = f"{d['work']}/upscale.json"
+    return json.load(open(f)) if os.path.isfile(f) else {}
+
+
+def up_done(p, d, s):
+    """The upscaled file of the shot's current take, or None."""
+    take = current_take(p, d, s)
+    ok = take and os.path.isfile(up_file(d, take)) and up_state(d).get(os.path.basename(take)) == up_key(p, d, s)
+    return up_file(d, take) if ok else None
+
+
+def upscale_graph(p, s, d, chain, index):
+    """H3 Chain Upscale of one saved latent, with the models and conditioning the shot was rendered with."""
+    full = graph(p, s, d)
+    model, g, need = full['guider']['inputs']['model'], {}, ['r2v', 'vvae']
+    need.append(model[0])
+    while need:
+        k = need.pop()
+        if k not in g:
+            g[k] = full[k]
+            need += [v[0] for v in full[k]['inputs'].values() if isinstance(v, list) and v and v[0] in full]
+    u = p['upscale']
+    g['up'] = {'class_type': 'MiniMaxH3ChainUpscale', 'inputs': {
+        'model': model, 'vae': ['vvae', 0], 'conditioning': ['r2v', 0], 'chain_folder': f'{chain}/low', 'output_folder': f'{chain}/high',
+        'clip_index': index, 'pin_length': str(HELD), 'geiru_drop_last': str(DROP), 'joins': 'chained', 'follow_save_latent': False,
+        'upscale_model': UPSCALE_MODEL, 'scale': u['scale'], 'custom_scale': 2.0, 'refine': True, 'sampler_name': 'euler',
+        'start_noise': float(u['start_noise']), 'upscale_steps': int(u['steps']), 'lora_source': 'from the wire',
+        # 30000: three tiles per step at 1728x960. One 60000-token tile took 6 min per step on a V100 instead of 3
+        'token_budget': 30000, 'tile_overlap': 64, 'min_tile_size': 256, 'blend_curve': 'smooth',
+        'make_video': True, 'sound': 'silent', 'codec': 'H.264', 'crf': 14, 'encoder_speed': 'medium', 'audio_kbps': '320',
+        'keep_frames': False, 'gpu_encode': False, 'make_movie': False, 'frame_rate': '24',
+        'smooth_model': '(no models in models/frame_interpolation)', 'run_upscale': True, 'save_copies': False, 'sharpen': 0.0}}
+    return g
+
+
+def upscale_server(p, gpu):
+    """A private ComfyUI (localhost) on one card, with the upscale packs and the plan's own folders. It ends with this process."""
+    _, ind, outd = INSTANCES[p['instance']]
+    home, port = f'{ROOT}/var/h3-trailer/upscale-server/gpu{gpu}', 8200 + int(gpu)
+    os.makedirs(f'{home}/user', exist_ok=True)
+    open(f'{home}/paths.yaml', 'w').write(f'h3up:\n  custom_nodes: {UPSCALE_NODES}\n')
+    env = dict(os.environ, CUDA_DEVICE_ORDER='PCI_BUS_ID', CUDA_VISIBLE_DEVICES=str(gpu), PYTORCH_CUDA_ALLOC_CONF='expandable_segments:True',
+               # the lease already cleared the card and restores its model: keep the free_gpu node out of it
+               FREE_GPU_PATHS='/off', FREE_GPU_IDLE_SECS='0', FREE_GPU_RESTORE='')
+    proc = subprocess.Popen(
+        [sys.executable, 'main.py', '--listen', '127.0.0.1', '--port', str(port), '--disable-pinned-memory', '--disable-cuda-graphs',
+         '--fp16-unet', '--output-directory', f'{ROOT}/comfyui/{outd}', '--input-directory', f'{ROOT}/comfyui/{ind}',
+         '--temp-directory', f'{home}/temp', '--user-directory', f'{home}/user',
+         '--database-url', f'sqlite:///{home}/user/comfyui.db', '--extra-model-paths-config', f'{home}/paths.yaml'],
+        cwd=f'{ROOT}/comfyui', env=env, stdout=open(f'{home}/server.log', 'w'), stderr=subprocess.STDOUT,
+        preexec_fn=lambda: ctypes.CDLL(None).prctl(1, signal.SIGTERM))  # PR_SET_PDEATHSIG
+    INSTANCES[f'up{gpu}'] = (f'http://127.0.0.1:{port}', ind, outd)
+    for _ in range(90):
+        time.sleep(2)
+        if proc.poll() is not None:
+            break
+        try:
+            if 'MiniMaxH3ChainUpscale' in api(dict(p, instance=f'up{gpu}'), '/object_info/MiniMaxH3ChainUpscale'):
+                return proc
+            break
+        except OSError:
+            pass
+    proc.terminate()
+    sys.exit(f'upscale: the server on GPU {gpu} did not start with the upscale nodes, see {home}/server.log')
+
+
+def upscale_take(p, d, group, inst):
+    """Upscale the shots of one take in order. Each continues the detail of the one before it."""
+    chain = f"{d['rel']}/up/chain_{group[0]['id']}"
+    root = f"{d['output']}/up/chain_{group[0]['id']}"
+    shutil.rmtree(root, ignore_errors=True)
+    os.makedirs(f'{root}/low')
+    for i, s in enumerate(group, 1):
+        shutil.copyfile(latent_file(current_take(p, d, s)), f'{root}/low/clip_{i:05d}.safetensors')
+    for i, s in enumerate(group, 1):
+        t, take = time.time(), current_take(p, d, s)
+        ok, err = render(dict(p, instance=inst), upscale_graph(p, s, d, chain, i))
+        if not ok:
+            raise RuntimeError(f"{s['id']}: {err}")
+        clip, (head, tail) = f'{root}/high/clip_{i:05d}/clip_{i:05d}.mp4', trims(s)
+        n, want = frame_count(clip) - head - tail, frame_count(take)
+        if n != want:
+            raise RuntimeError(f"{s['id']}: {n} upscaled frames for a take of {want}")
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', clip, '-vf', f'trim=start_frame={head}:end_frame={head + want},setpts=PTS-STARTPTS',
+                        '-an', '-c:v', 'libx264', '-crf', '14', '-pix_fmt', 'yuv420p', up_file(d, take)], check=True)
+        yield s, take, time.time() - t
+    shutil.rmtree(root)
+
+
+def cmd_upscale(p, a):
+    """Upscale the current takes on private ComfyUI servers. The cards are leased, so their LLMs are offline meanwhile."""
+    import gpu_lease
+    d = dirs(p)
+    only = set(a.only.split(',')) if a.only else None
+    shots = [s for s in p['shots'] if s['type'] == 'shot']
+    bad = [s['id'] for s in shots if not current_take(p, d, s) or outdated(p, d, s)]
+    if bad:
+        sys.exit(f'upscale: {bad} not rendered or out of date, run shots')
+    todo = [whole_take(p, s) for s in shots if not s.get('prev')]
+    todo = [g for g in todo if (not only or only & {s['id'] for s in g}) and (a.redo or not all(up_done(p, d, s) for s in g))]
+    bare = [s['id'] for g in todo for s in g if not os.path.isfile(latent_file(current_take(p, d, s)))]
+    if bare:
+        sys.exit(f"upscale: no saved latent for {bare} (rendered by an older version). Run shots --only {','.join(bare)} --redo")
+    if not todo:
+        print('upscale: nothing to do')
+        return
+    if a.both and p['instance'] != 'open':
+        sys.exit('--both is for plans on the open instance')
+    cards = ['1', '2'] if a.both else ['1' if p['instance'] == 'open' else '2']
+    leases, servers, lock, failed = [], [], threading.Lock(), []
+
+    def work(gpu):
+        while True:
+            with lock:
+                group = todo.pop(0) if todo else None
+            if not group:
+                return
+            try:
+                for s, take, took in upscale_take(p, d, group, f'up{gpu}'):
+                    with lock:
+                        st = up_state(d)
+                        st[os.path.basename(take)] = up_key(p, d, s)
+                        json.dump(st, open(f"{d['work']}/upscale.json", 'w'), indent=1)
+                    print(f"{time.strftime('%H:%M:%S')} {s['id']} GPU {gpu} OK up/{os.path.basename(take)} {took:.0f}s", flush=True)
+            except (Exception, SystemExit) as e:
+                print(f"{group[0]['id']}: upscale failed: {e}", flush=True)
+                failed.append(group[0]['id'])
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit('upscale: stopped'))
+    try:
+        for g in cards:
+            try:
+                leases.append(gpu_lease.acquire(g, 'h3-trailer', f"upscale {p['name']}"))
+            except gpu_lease.LeaseError as e:
+                sys.exit(f'upscale: {e}')
+        servers += [upscale_server(p, g) for g in cards]
+        workers = [threading.Thread(target=work, args=(g,), daemon=True) for g in cards]
+        for w in workers:
+            w.start()
+        for w in workers:
+            w.join()
+    finally:
+        for s in servers:
+            s.terminate()
+        for s in servers:
+            s.wait(60)
+        for x in leases:
+            gpu_lease.release(x)
+    if failed:
+        sys.exit(f'upscale: not done: {failed}')
 
 
 def mmaudio_graph(prefix, prompt, negative, seconds, seeds, video=None):
@@ -1060,7 +1229,12 @@ def cmd_assemble(p, a):
         sys.exit(f'assemble: shots not rendered yet: {missing}')
     if not clips:
         sys.exit('assemble: no shots')
-    w, h = probe_size(clips[0])
+    if a.upscaled:
+        low = [s['id'] for s in p['shots'] if s['type'] == 'shot' and not up_done(p, d, s)]
+        if low:
+            sys.exit(f'assemble: {low} not upscaled yet, run upscale')
+    pick = (lambda s: up_done(p, d, s)) if a.upscaled else (lambda s: current_take(p, d, s))
+    w, h = probe_size(up_file(d, clips[0]) if a.upscaled else clips[0])
     tmp = f"{d['work']}/assemble"
     os.makedirs(tmp, exist_ok=True)
     parts = []
@@ -1080,7 +1254,7 @@ def cmd_assemble(p, a):
                 st = frame_count(current_take(p, d, s)) / FPS - fd
                 vf += (f',tpad=stop_mode=clone:stop_duration={hold},fade=t=out:st={st:.2f}:d={fd}'
                        + (',' + text_filter(e['text'], h, e.get('sub'), st + fd / 2, 1.0) if e.get('text') else ''))
-            cmd = ['ffmpeg', '-v', 'error', '-y', '-i', current_take(p, d, s), '-vf', vf]
+            cmd = ['ffmpeg', '-v', 'error', '-y', '-i', pick(s), '-vf', vf]
         cmd += ['-c:v', 'libx264', '-crf', '16', '-pix_fmt', 'yuv420p', '-an', out]
         subprocess.run(cmd, check=True)
         parts.append(out)
@@ -1116,7 +1290,7 @@ def cmd_assemble(p, a):
                                  capture_output=True, text=True).stdout)
     fade = float(p['fade'])
     vf = f"fade=t=in:st=0:d={fade},fade=t=out:st={max(0, total - fade):.2f}:d={fade}" if fade else 'null'
-    final = f"{d['output']}/{p['name']}_trailer.mp4"
+    final = f"{d['output']}/{p['name']}_trailer{'_upscaled' if a.upscaled else ''}.mp4"
     src, pre = ['-i', cut, '-i', mixwav], '[1:a]'
     chain, got = static_loudness(p, src, pre)
     cmd = ['ffmpeg', '-v', 'error', '-y', *src, '-filter_complex', f'{pre}{chain}[a]', '-map', '0:v', '-map', '[a]', '-vf', vf,
@@ -1152,12 +1326,13 @@ def cmd_status(p, a):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('cmd', choices=['init', 'tts', 'shots', 'foley', 'music', 'review', 'assemble', 'status', 'graph'])
+    ap.add_argument('cmd', choices=['init', 'tts', 'shots', 'foley', 'music', 'review', 'upscale', 'assemble', 'status', 'graph'])
     ap.add_argument('plan')
     ap.add_argument('shot', nargs='?', help='shot id (graph)')
     ap.add_argument('--only', help='comma-separated shot ids')
     ap.add_argument('--redo', action='store_true', help='tts: overwrite lines; shots: render a new take')
-    ap.add_argument('--both', action='store_true', help='shots: use both ComfyUI instances (both V100s)')
+    ap.add_argument('--both', action='store_true', help='shots, upscale: use both V100s')
+    ap.add_argument('--upscaled', action='store_true', help='assemble: use the upscaled shots')
     ap.add_argument('--stage', choices=['tts', 'shots'], default='shots')
     a = ap.parse_args()
     p = load_plan(a.plan)
@@ -1165,7 +1340,7 @@ def main():
         s = next((x for x in p['shots'] if x['id'] == a.shot), None) or sys.exit('graph: give a shot id')
         print(json.dumps(graph(p, s, dirs(p), foley=True), indent=1))
         return
-    {'init': cmd_init, 'tts': cmd_tts, 'shots': cmd_shots, 'foley': cmd_foley, 'music': cmd_music, 'review': cmd_review,
+    {'init': cmd_init, 'tts': cmd_tts, 'shots': cmd_shots, 'foley': cmd_foley, 'music': cmd_music, 'review': cmd_review, 'upscale': cmd_upscale,
      'assemble': cmd_assemble, 'status': cmd_status}[a.cmd](p, a)
 
 

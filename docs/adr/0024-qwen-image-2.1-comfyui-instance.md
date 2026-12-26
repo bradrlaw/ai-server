@@ -281,4 +281,4 @@ the error is shown on the status page.
   do that later. The 0.48 tree already has every other node type they use.
 - `/srv/ai/comfyui-qwen` and `venvs/comfyui-qwen` (~8 GB) stay on disk for now, unused.
 - 2026-12-25: `/srv/ai/comfyui-qwen` deleted. Its few images and the two workflows are kept in
-  `storage-bulk/backups/comfyui-qwen-images-20261225/`. The venv (7.9 GB) is still there.
+  `storage-bulk/backups/comfyui-qwen-images-20261225/`. The venv is deleted too.
