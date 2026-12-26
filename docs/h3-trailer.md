@@ -182,6 +182,8 @@ Paths are relative to the plan file.
 - `room`: a name from `rooms`. The background goes here, not in `foley`.
 - `foley`: the sounds of the *action* only: footsteps, ball, impacts, door. Name concrete sounds. No voices. Leave it
   out if nothing visible makes a sound.
+  For footsteps, name the shoe and how hard it lands: "soft quiet footsteps of rubber-soled sneakers, dull muted thuds".
+  Plain "footsteps on concrete" comes out as hard dress shoes. Still too loud: lower the shot's `fx_db` by 5.
 - `hits`: seconds at which the sounds must land, e.g. `[0.4, 1.0, 1.65]`. Only needed when `foley` reports `TIMING
   UNSURE`. `false` turns off head-bob placement for footsteps.
 - `seconds` or `frames`: length of shots without a line. With a line, `seconds` is a minimum. Frames snap up to 5 + 17k.
