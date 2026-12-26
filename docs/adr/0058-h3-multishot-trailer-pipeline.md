@@ -67,6 +67,10 @@ similarity is WavLM-sv cosine against the real voice:
 - **Music** (optional): ACE-Step 1.5 on core ComfyUI nodes, computed in fp32 (fp16, the V100 default, gives NaN), best of
   four takes, with one steady step down around each line. This replaced
   the sidechain compressor, whose level followed every syllable.
+- **Upscale** (optional, 2026-12-25): `upscale` runs H3 Chain Upscale (from H3 Motion Context v1.0) over the saved latents,
+  864x480 to 1728x960, on a private ComfyUI per V100 under a GPU lease. The packs are not in the normal instances: Motion
+  Context adds web routes that can change paths and delete files, and `:8188` has no login. Every shot now saves its latent.
+  Tiles are capped at 30000 tokens: about 15 min per 124-frame shot, where the default made one tile of 6 min per step.
 - **Room tone:** noise shaped by the median spectrum of an MMAudio recording of the place, one unbroken tone per room.
   Using recordings directly brings swells, a loop point and a jump at every cut.
 - **Per-shot UI workflow:** saved locally in ComfyUI (`h3trailer/h3_trailer_shot`), with titled INPUT

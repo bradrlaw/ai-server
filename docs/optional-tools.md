@@ -55,8 +55,8 @@ PyTorch picks each wheel's GPU kernels per **CUDA variant and release**, so neit
 - Check a venv before trusting it (no GPU needed):
   `CUDA_VISIBLE_DEVICES= <venv>/bin/python -c "import torch; print(torch.__version__, torch._C._cuda_getArchFlags())"`.
   Measured 2026-10-15: `ai-toolkit`, `comfyui`, `fooocus`, `invokeai` and the SwarmUI
-  backend venv are 2.6.0+cu124 (`sm_50 sm_60 sm_70 …`); `comfyui-qwen` is
-  2.8.0+cu128 (`sm_70 … sm_120`, ADR-0024).
+  backend venv are 2.6.0+cu124 (`sm_50 sm_60 sm_70 …`); `comfyui-qwen`
+  (deleted 2026-12-25) was 2.8.0+cu128 (`sm_70 … sm_120`, ADR-0024).
 
 ---
 

@@ -44,6 +44,7 @@ Measured in the pilot (WavLM speaker similarity, 1.0 = identical):
 | Speed LoRAs | `h3/minimax_h3_ref2v_turbo_8step_v1.0_768p_…rank_64_bf16` (default) or `…turbo_4step_v0.1…` |
 | TTS | venv `venvs/tts-chatterbox` (torch 2.6 cu124, runs on the Titan X sm_52); weights `comfyui/models/TTS/chatterbox/English/` |
 | Longer takes | geiru_context_suite (Geiru Context, Context Trim, save/load latent) |
+| Upscale (optional) | Two node packs in `comfyui/custom_nodes_h3up/`, model `minimax_h3_latent_upscaler_3d_conv_v1_fp16`. See [Upscale](#upscale) |
 | Music (optional) | ACE-Step 1.5: `models/checkpoints/ace_step_1.5_turbo_aio.safetensors` (10 GB, Comfy-Org/ace_step_1.5_ComfyUI_files) |
 | Review | `venvs/comfyui-048` (faster-whisper large-v3, WavLM `models/audio/wavlm-base-plus-sv`) |
 
@@ -77,6 +78,8 @@ $PY $T foley plan.json                # optional: new effects for the current ta
 $PY $T review plan.json --stage shots # words heard, lips vs voice, mouth strips + contact sheet (3 frames/shot)
 $PY $T music plan.json                # optional: make the score from music.prompt
 $PY $T assemble plan.json             # cut, title cards, end card, music, loudness
+$PY $T upscale plan.json --both       # optional, last: 2x the current takes (~15 min per 5 s shot and card)
+$PY $T assemble plan.json --upscaled  # the same cut from the upscaled shots -> <name>_trailer_upscaled.mp4
 $PY $T status plan.json               # lengths, takes, which take is used
 ```
 
@@ -148,6 +151,7 @@ Paths are relative to the plan file.
 | `room_db` | `-57` | Room tone level (dBFS) before the final loudness step |
 | `fx_candidates` | `4` | MMAudio takes per shot and room. A second batch runs if none is clean and in sync |
 | `foley_negative` | speech, music, …, static, hiss | MMAudio negative prompt |
+| `upscale` | `{"scale": "2x", "steps": 4, "start_noise": 63}` | Settings of the `upscale` step. Higher `start_noise` redraws more |
 | `loudness` | `-16` | Final LUFS (one constant gain plus a peak limiter) |
 | `fade` | `0.4` | Fade in/out of the whole cut |
 
@@ -215,12 +219,40 @@ One H3 clip is at most ~10 s. For a longer unbroken shot, give the next one `"co
 - **Not possible** after a title card, or with `sound: native`.
 - Tested with two and three clips (10.8 s). Longer chains may drift in colour or likeness.
 
+## Upscale
+
+`upscale` turns a finished 864x480 cut into 1728x960. Do it last: a re-rolled shot has to be upscaled again.
+
+- **How:** each shot's saved latent is enlarged by a small model, then H3 redraws the detail in 4 steps, in tiles, with the
+  shot's own prompt, photos and LoRA (`MiniMaxH3ChainUpscale`). The shots of a longer take are done in order, so the detail
+  carries over the joins.
+- **Sound** is not touched. `assemble --upscaled` mixes it exactly as before.
+- **It does not fix the picture.** Faces, beards and hands that change in the small version change in the big one too.
+- **Cards:** it leases one V100 (`--both`: two) and starts a private ComfyUI on localhost:8201/8202, so `coding` (and `chat`)
+  are offline and the normal ComfyUI refuses renders on that card. All of it ends with the command. Logs:
+  `var/h3-trailer/upscale-server/gpu<N>/server.log`.
+- **Stopping:** `kill <pid>` of the command frees the cards. Finished shots are kept, and the next run does the rest.
+- **Old takes:** takes rendered before this step existed have no saved latent. `upscale` names them; render them again.
+
+Install (once). The packs stay out of `custom_nodes`, so the two normal ComfyUI instances never load them:
+
+```bash
+mkdir -p /srv/ai/comfyui/custom_nodes_h3up && cd /srv/ai/comfyui/custom_nodes_h3up
+git clone https://github.com/NikoDemon80/ComfyUI-H3-Motion-Context && git -C ComfyUI-H3-Motion-Context checkout 4f4771d
+git clone https://github.com/bbaudio-2025/Comfyui-MMH3-UltimateUpscale && git -C Comfyui-MMH3-UltimateUpscale checkout c10e114
+/srv/ai/scripts/hf-dl download LBH-123-AI/Minimax_h3_latent_Upscaler \
+  minimax_h3_latent_upscaler_3d_conv_v1/minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors --local-dir /tmp/h3up
+mv /tmp/h3up/*/*.safetensors /srv/ai/comfyui/models/latent_upscale_models/
+```
+
 ## Tips
 
 - One speaker per shot. Two characters can share a shot, but only the `speaker`'s line is locked.
 - Write lines as complete sentences. Lines stitched from fragments of other audio sound like nonsense.
 - H3 likes to add brand marks to sportswear. "Unbranded" in the prompt did not stop it; tight framing hides them.
 - Lips are hard to read on a dark or small face. For lines, ask for light on the face and a close-up.
+- A beard can look thinner while the character talks, mostly under the lower lip when the mouth is wide open. Reference
+  photos with the same beard length, "thick, dense" wording and a weaker LoRA changed little in a five-way test (one seed).
 - Keep wardrobe in `description` and use the same refs every time. Outfits can still drift between
   shots; re-roll the seed when they do.
 - Faces melt when the head is small in the frame. Prefer medium and close shots for characters, and
