@@ -583,6 +583,9 @@ DEFAULT_PROTECT = {
     "thermal_shutdown_ticks": 3,
     "nvme_warn_c": 70,             # urgent alert for any NVMe at/above this; 0 = off (alert only)
     "notify": {"url": "https://ntfy.sh", "topic_file": "", "repeat_sec": 900},
+    # UPS alerts, read from NUT's upsd (ADR-0019). NUT itself does the shutdown.
+    "ups": {"name": "cyberpower", "host": "127.0.0.1", "port": 3493,   # name "" = off
+            "load_warn_pct": 80, "poll_sec": 5, "lost_sec": 60},
 }
 
 
@@ -622,9 +625,10 @@ class Notifier:
             self._warned = True
         return None
 
-    def send(self, key, title, message, priority="urgent", tags="warning", wait=False):
+    def send(self, key, title, message, priority="urgent", tags="warning", wait=False,
+             repeat=None):
         now = time.time()
-        if now - self._last.get(key, 0) < self.repeat:
+        if now - self._last.get(key, 0) < (self.repeat if repeat is None else repeat):
             return False
         topic = self.topic()
         if not topic:
@@ -636,11 +640,16 @@ class Notifier:
             req = urllib.request.Request(
                 f"{self.url}/{topic}", data=message.encode(), method="POST",
                 headers={"Title": title, "Priority": priority, "Tags": tags})
-            try:
-                with urllib.request.urlopen(req, timeout=10) as r:
-                    log(f"notify: sent '{title}' (HTTP {r.status})")
-            except Exception as e:  # noqa: BLE001 - alerts are best-effort
-                log(f"notify: send failed (non-fatal): {e}")
+            for delay in (15, 60, 180, None):  # a power cut can take the network with it
+                try:
+                    with urllib.request.urlopen(req, timeout=10) as r:
+                        log(f"notify: sent '{title}' (HTTP {r.status})")
+                    return
+                except Exception as e:  # noqa: BLE001 - alerts are best-effort
+                    log(f"notify: send failed (non-fatal): {e}")
+                if delay is None:
+                    return
+                time.sleep(delay)
         import threading
         t = threading.Thread(target=post, daemon=True)
         t.start()
@@ -657,10 +666,139 @@ def wall(message):
         pass
 
 
+def read_ups(host, port, name, timeout=3):
+    """All variables of one UPS from NUT's upsd. Raises if upsd or the driver is down."""
+    import shlex
+    import socket
+    end = time.time() + timeout
+    buf = b""
+    with socket.create_connection((host, port), timeout) as s:
+        s.sendall(f"LIST VAR {name}\n".encode())
+        while b"\nEND LIST VAR" not in buf:
+            s.settimeout(max(0.1, end - time.time()))
+            chunk = s.recv(4096)
+            buf += chunk
+            if buf.startswith(b"ERR"):
+                raise OSError(buf.decode(errors="replace").strip())
+            if not chunk or time.time() > end:
+                raise OSError("incomplete reply from upsd")
+    out = {}
+    for line in buf.decode(errors="replace").splitlines():
+        if line.startswith("VAR "):
+            _, _, key, value = shlex.split(line)
+            out[key] = value
+    if not out.get("ups.status"):
+        raise OSError("no ups.status")
+    return out
+
+
+class UpsWatch:
+    """Phone alerts for UPS trouble. Runs in its own thread so a slow upsd can never
+    delay fan control. Alerts only: NUT's upsmon does the shutdown and the `wall`s."""
+
+    def __init__(self, cfg, notifier, read=read_ups):
+        self.c, self.notifier, self.read = cfg, notifier, read
+        self.on_battery = False
+        self.announced = False     # this outage has been pushed
+        self.lost = False
+        self.last_ok = time.time()
+        self.state = None
+
+    def start(self):
+        if not self.c.get("name"):
+            return
+        import threading
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self):
+        while True:
+            try:
+                self.poll()
+            except Exception as e:  # noqa: BLE001 - keep watching whatever happens
+                log(f"ups watch error (non-fatal): {e}")
+            time.sleep(self.c["poll_sec"])
+
+    def summary(self):
+        s = self.state
+        if self.lost or not s:
+            return "ups:?"
+        return f"ups:{s['status'].replace(' ', '+')}:{s['load']}%:{s['runtime_sec']}s"
+
+    def poll(self):
+        c, send = self.c, self.notifier.send
+        try:
+            v = self.read(c["host"], c["port"], c["name"])
+        except Exception as e:  # noqa: BLE001
+            if time.time() - self.last_ok >= c["lost_sec"]:
+                self.lost = True
+                self.state = None
+                send("ups:lost", "aipcub: UPS NOT RESPONDING",
+                     f"No data from the UPS for {time.time() - self.last_ok:.0f} s ({e}). "
+                     "A power cut would not shut the server down cleanly.",
+                     "urgent", "electric_plug", repeat=3600)
+            return
+        self.last_ok = time.time()
+        if self.lost:
+            self.lost = False
+            self.notifier._last.pop("ups:lost", None)
+            send("ups:found", "aipcub: UPS is back", "The UPS is reporting again.",
+                 "default", "white_check_mark", repeat=60)
+
+        def num(key):
+            try:
+                return int(float(v[key]))
+            except (KeyError, ValueError):
+                return None
+        flags = set(v["ups.status"].split())
+        load, runtime, charge = num("ups.load"), num("battery.runtime"), num("battery.charge")
+        self.state = {"status": v["ups.status"], "load": load, "runtime_sec": runtime,
+                      "charge": charge, "ts": round(self.last_ok, 1)}
+        left = "?" if runtime is None else f"{runtime / 60:.1f}"
+        now = f"Load {load}%, battery {charge}%, about {left} min left at this load."
+
+        if "OB" in flags:
+            # At once when the power goes, then an update every 5 min.
+            if send("ups:battery", "aipcub: ON BATTERY", f"Mains power is out. {now}",
+                    "urgent", "battery", repeat=300 if self.announced else 60):
+                self.announced = True
+            if "LB" in flags:
+                send("ups:critical", "aipcub: UPS BATTERY LOW, SHUTTING DOWN",
+                     f"On battery and nearly empty: the server is shutting down. {now}",
+                     "urgent", "skull", repeat=300)
+        elif "LB" in flags:
+            # Mains is fine, but the load is too big for the battery (or it is worn).
+            send("ups:low", "aipcub: UPS battery too low for this load",
+                 f"Mains power is OK, but a power cut now would take the server down almost "
+                 f"at once. {now} Lower the GPU load or power caps.",
+                 "high", "low_battery", repeat=3600)
+        if self.on_battery and "OB" not in flags:
+            send("ups:online", "aipcub: mains power is back", now,
+                 "default", "white_check_mark", repeat=60)
+            self.announced = False
+        self.on_battery = "OB" in flags
+
+        if "OVER" in flags or (c["load_warn_pct"] and (load or 0) >= c["load_warn_pct"]):
+            send("ups:over", "aipcub: UPS OVERLOAD" if "OVER" in flags else "aipcub: UPS load high",
+                 f"{now} Lower the GPU load or power caps.", "urgent", "zap")
+        test = v.get("ups.test.result", "")
+        if "RB" in flags or "error" in test.lower() or "fail" in test.lower():
+            send("ups:replace", "aipcub: REPLACE UPS BATTERY",
+                 f"The UPS reports a bad battery (status {v['ups.status']}, last test: "
+                 f"{test or 'none'}).", "urgent", "battery", repeat=86400)
+        if "FSD" in flags:
+            send("ups:fsd", "aipcub: UPS FORCED SHUTDOWN",
+                 f"NUT is shutting the server down. {now}", "urgent", "skull")
+        if flags & {"ALARM", "OFF", "BYPASS"} or v.get("ups.alarm"):
+            send("ups:alarm", "aipcub: UPS ALARM",
+                 f"Status {v['ups.status']}. {v.get('ups.alarm', '')} {now}",
+                 "urgent", "rotating_light")
+
+
 class Guard:
     def __init__(self, protect):
         self.p = protect
         self.notifier = Notifier(protect["notify"])
+        self.ups = UpsWatch(protect["ups"], self.notifier)
         self.stalled = {}          # zone name -> set(gpu idx) currently stalled
         self.hot = {}              # gpu idx -> consecutive ticks >= thermal_shutdown_c
         self.shutdown_started = False
@@ -743,7 +881,8 @@ class Guard:
                 "thermal_shutdown_c": self.p["thermal_shutdown_c"],
                 "push_alerts": bool(self.notifier.topic_file and
                                     os.path.exists(self.notifier.topic_file)),
-                "shutdown_started": self.shutdown_started}
+                "shutdown_started": self.shutdown_started,
+                "ups": self.ups.state, "ups_lost": self.ups.lost}
 
 
 def main():
@@ -755,6 +894,7 @@ def main():
     power_recheck = cfg.get("power_recheck_sec", 30)
     power_limits = cfg.get("power_limits")
     guard = Guard(merge_protect(cfg.get("protect")))
+    guard.ups.start()
 
     # Guard the boot race: wait (bounded) for the driver to enumerate every card
     # before capping, so no GPU is silently left at its default limit.
@@ -833,6 +973,7 @@ def main():
                     held = "fan at 100%" if z.full_speed() else "100% write FAILED too"
                     log(f"{z.name} update error ({e}) -> {held}")
                     z.error = f"update error ({e}); {held}"
+            status.append(guard.ups.summary())
             log(" ".join(status))
             try:
                 guard.tick(zones, temps)

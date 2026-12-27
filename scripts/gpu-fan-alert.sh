@@ -26,6 +26,13 @@ for z in s.get("zones", []):
 p = s.get("protect") or {}
 if p.get("capped_gpus"):
     msgs.append(f"GPU(s) {p['capped_gpus']} power-capped to {p.get('stall_cap_watts')} W")
+u = p.get("ups") or {}
+flags = set((u.get("status") or "").split())
+if p.get("ups_lost"):
+    msgs.append("UPS is not responding - no clean shutdown on a power cut")
+if flags & {"OB", "LB", "OVER", "RB", "FSD", "ALARM", "OFF", "BYPASS"}:
+    msgs.append(f"UPS status {u['status']}: load {u.get('load')}%, battery {u.get('charge')}%, "
+                f"{u.get('runtime_sec')} s left")
 for m in msgs:
     print(f"\033[1;37;41m !!! {m} !!! \033[0m")
 if msgs:
