@@ -35,7 +35,7 @@ TTS_SCRIPT = f'{ROOT}/scripts/tts_clone.py'
 FPS, SR = 24, 44100
 FONT = '/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf'
 FACE_MODEL = f'{ROOT}/comfyui/models/ultralytics/bbox/face_yolov8m.pt'
-HELD, DROP = 22, 17  # a continuing shot starts on the 22 frames before the join; the 17 after it are thrown away
+HELD, DROP = 22, 17  # a continuing shot starts on the 22 frames before the join; the 17 after it are thrown away (see settle)
 MUSIC_MODEL = 'ace_step_1.5_turbo_aio.safetensors'
 UPSCALE_NODES = f'{ROOT}/comfyui/custom_nodes_h3up'  # only the upscale server loads these packs
 UPSCALE_MODEL = 'minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors'
@@ -153,7 +153,7 @@ def wav_seconds(f):
 
 def trims(s):
     """Frames cut off the start and the end of a rendered shot that is part of a longer take."""
-    return HELD if s.get('prev') else 0, DROP if s.get('next') else 0
+    return HELD if s.get('prev') else 0, DROP if s.get('next') and not s.get('whole') else 0
 
 
 def lock_track(s):
@@ -219,6 +219,29 @@ def joins(d):
     return json.load(open(f)) if os.path.isfile(f) else {}
 
 
+def latent_frames(f):
+    """Frames in a saved latent: 17 for every 5 steps (1, 4, 4, 4, 4)."""
+    with open(f, 'rb') as h:
+        steps = json.loads(h.read(int.from_bytes(h.read(8), 'little')))['video']['shape'][2]
+    return steps // 5 * 17 + (4 * (steps % 5) - 3 if steps % 5 else 0)
+
+
+def spare_frames(d, take):
+    """Frames at the end of a take's latent that its video does not show."""
+    head = HELD if joins(d).get(os.path.basename(take)) else 0
+    return latent_frames(latent_file(take)) - head - frame_count(take)
+
+
+def settle(p, d):
+    """Mark shots whose take was finished before a shot continuing it was added. Such a take has no spare frames to
+    throw away: it plays whole and the next shot joins at its very end. A new take gets the spare frames."""
+    for s in p['shots']:
+        s.pop('whole', None)
+        cur = current_take(p, d, s) if s.get('next') else None
+        if cur and os.path.isfile(latent_file(cur)) and spare_frames(d, cur) == 0 and latent_frames(latent_file(cur)) >= HELD:
+            s['whole'] = True
+
+
 def outdated(p, d, s):
     """Why the current take no longer fits its neighbours, or None."""
     cur = current_take(p, d, s)
@@ -229,6 +252,8 @@ def outdated(p, d, s):
         return f"does not continue {os.path.basename(before)}" if before else f"continues {s.get('prev') or 'a shot it should not'}"
     if s.get('next') and not os.path.isfile(latent_file(cur)):
         return f"has no saved latent for {s['next']}"
+    if s.get('next') and spare_frames(d, cur) != trims(s)[1]:
+        return f"cannot be continued by {s['next']}"
     return None
 
 
@@ -303,7 +328,7 @@ def prepare_audio(p, s, d):
         before = f"{d['input']}/{lock_track(by_id(p, s['prev']))}"
         if not os.path.isfile(before):
             return
-        end = round((shot_frames(p, by_id(p, s['prev']), d) - DROP) / FPS * SR)
+        end = round((shot_frames(p, by_id(p, s['prev']), d) - trims(by_id(p, s['prev']))[1]) / FPS * SR)
         x.insert(0, sf.read(before, always_2d=True)[0][:end][-round(head / FPS * SR):])
     sf.write(f"{d['input']}/{lock_track(s)}", np.concatenate(x), SR)
 
@@ -430,14 +455,14 @@ def graph(p, s, d, foley=False):
         audio = 'deca'
     images, (head, tail) = 'dec', trims(s)
     if head:
-        before = current_take(p, d, by_id(p, s['prev']))
+        before, drop = current_take(p, d, by_id(p, s['prev'])), trims(by_id(p, s['prev']))[1]
         if not before or not os.path.isfile(latent_file(before)):
             sys.exit(f"shot {s['id']}: render {s['prev']} first")
         # after the voice lock: the node keeps the audio mask it gets. hold_audio off, the lock track already has that sound
         g['before'] = {'class_type': 'GeiruLoadLatent', 'inputs': {
             'latent_path': f"{d['rel']}/latents/{os.path.basename(latent_file(before))}", 'clip_index': 1}}
         g['hold'] = {'class_type': 'H3ClownContextExperimental', 'inputs': {
-            'latent': ['lock', 0], 'previous_shot': ['before', 0], 'head_frames': HELD + DROP, 'drop_last': DROP, 'drop_first': 0,
+            'latent': ['lock', 0], 'previous_shot': ['before', 0], 'head_frames': HELD + drop, 'drop_last': drop, 'drop_first': 0,
             'hold_audio': False, 'first_shot': 1, 'audio_drop_last': 0, 'audio_feather_ticks': 0, 'degradation_protection': False}}
         g['sample']['inputs']['latent_image'] = ['hold', 0]
     if tail or not foley:  # for the shot that continues this one, and for `upscale`
@@ -503,6 +528,7 @@ def render_once(p, g):
 def cmd_shots(p, a):
     render_shots(p, a)
     a.redo = False  # effects are made again for new takes only
+    settle(p, dirs(p))
     cmd_foley(p, a)
 
 
@@ -552,6 +578,7 @@ def render_shots(p, a):
         if s.get('prev') and (not current_take(p, d, by_id(p, s['prev'])) or outdated(p, d, by_id(p, s['prev']))):
             print(f"shot {s['id']}: render {s['prev']} first", flush=True)
             return False
+        s.pop('whole', None)  # a new take is made with spare frames
         if s['sound'] == 'lock':
             prepare_audio(p, s, d)
         t = time.time()
@@ -625,10 +652,10 @@ def upscale_graph(p, s, d, chain, index):
         if k not in g:
             g[k] = full[k]
             need += [v[0] for v in full[k]['inputs'].values() if isinstance(v, list) and v and v[0] in full]
-    u = p['upscale']
+    u, drop = p['upscale'], trims(by_id(p, s['prev']))[1] if s.get('prev') else 0
     g['up'] = {'class_type': 'MiniMaxH3ChainUpscale', 'inputs': {
         'model': model, 'vae': ['vvae', 0], 'conditioning': ['r2v', 0], 'chain_folder': f'{chain}/low', 'output_folder': f'{chain}/high',
-        'clip_index': index, 'pin_length': str(HELD), 'geiru_drop_last': str(DROP), 'joins': 'chained', 'follow_save_latent': False,
+        'clip_index': index, 'pin_length': str(HELD), 'geiru_drop_last': str(drop or 'off'), 'joins': 'chained', 'follow_save_latent': False,
         'upscale_model': UPSCALE_MODEL, 'scale': u['scale'], 'custom_scale': 2.0, 'refine': True, 'sampler_name': 'euler',
         'start_noise': float(u['start_noise']), 'upscale_steps': int(u['steps']), 'lora_source': 'from the wire',
         # 30000: three tiles per step at 1728x960. One 60000-token tile took 6 min per step on a V100 instead of 3
@@ -1336,8 +1363,10 @@ def main():
     ap.add_argument('--stage', choices=['tts', 'shots'], default='shots')
     a = ap.parse_args()
     p = load_plan(a.plan)
+    settle(p, dirs(p))
     if a.cmd == 'graph':
         s = next((x for x in p['shots'] if x['id'] == a.shot), None) or sys.exit('graph: give a shot id')
+        s.pop('whole', None)
         print(json.dumps(graph(p, s, dirs(p), foley=True), indent=1))
         return
     {'init': cmd_init, 'tts': cmd_tts, 'shots': cmd_shots, 'foley': cmd_foley, 'music': cmd_music, 'review': cmd_review, 'upscale': cmd_upscale,

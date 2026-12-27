@@ -63,6 +63,8 @@ similarity is WavLM-sv cosine against the real voice:
 - **Longer takes** (`continues`): Geiru Context (`H3ClownContextExperimental`) after the voice lock, so the lock's audio mask
   survives, with 39 frames of overlap: 22 held, 17 thrown away. The earlier clip's latent is saved per take, and a new take
   of it marks the later clips as outdated. Lines never cross a join. Effects are made once over the joined video.
+  A take finished before its continuation was added has nothing to throw away: it is kept whole and the next clip holds its
+  last 22 frames (`settle`, 2026-12-27). Until then the driver joined 17 frames before the end without trimming the take.
   Frame change at the joins of a three-clip take was 9.1 and 9.6, against 9.1 and 10.2 nearby. Without the hold it was 36.7.
 - **Music** (optional): ACE-Step 1.5 on core ComfyUI nodes, computed in fp32 (fp16, the V100 default, gives NaN), best of
   four takes, with one steady step down around each line. This replaced
