@@ -1,0 +1,78 @@
+{
+  "label": "big-h2h-r2",
+  "test": "local-dungeon-web",
+  "runs": {
+    "natural_fixture": {
+      "ok_input": true,
+      "steps": [
+        {
+          "label": "reach_library",
+          "send": "north",
+          "ok": true,
+          "matched": "library",
+          "hitNegative": null,
+          "excerpt": "> north— Library —Rows of collapsed bookshelves line the walls, their spines cracked and titleless. A thick iron lever is mounted on the far wall, and a strange"
+        },
+        {
+          "label": "pull_lever",
+          "send": "use lever",
+          "ok": true,
+          "matched": "passage",
+          "hitNegative": null,
+          "excerpt": "> use leverYou yank the lever with both hands. Deep below the floor, a heavy mechanism groans and locks into place.A section of the western wall slides open, re"
+        },
+        {
+          "label": "reach_secret",
+          "send": "west",
+          "ok": true,
+          "matched": "secret chamber",
+          "hitNegative": null,
+          "excerpt": "> west— Secret Chamber —A narrow chamber you never would have found. The walls are covered in scratched tally marks. An ancient scroll rests in a glass tube on "
+        }
+      ],
+      "jsErrors": [],
+      "goal_reached": true
+    },
+    "with_take": {
+      "ok_input": true,
+      "steps": [
+        {
+          "label": "reach_library",
+          "send": "north",
+          "ok": true,
+          "matched": "library",
+          "hitNegative": null,
+          "excerpt": "> north— Library —Rows of collapsed bookshelves line the walls, their spines cracked and titleless. A thick iron lever is mounted on the far wall, and a strange"
+        },
+        {
+          "label": "take_lever",
+          "send": "take lever",
+          "ok": true,
+          "matched": "take",
+          "hitNegative": null,
+          "excerpt": "> take leverYou pick up the lever."
+        },
+        {
+          "label": "pull_lever",
+          "send": "use lever",
+          "ok": true,
+          "matched": "passage",
+          "hitNegative": null,
+          "excerpt": "> use leverYou yank the lever with both hands. Deep below the floor, a heavy mechanism groans and locks into place.A section of the western wall slides open, re"
+        },
+        {
+          "label": "reach_secret",
+          "send": "west",
+          "ok": true,
+          "matched": "secret chamber",
+          "hitNegative": null,
+          "excerpt": "> west— Secret Chamber —A narrow chamber you never would have found. The walls are covered in scratched tally marks. An ancient scroll rests in a glass tube on "
+        }
+      ],
+      "jsErrors": [],
+      "goal_reached": true
+    }
+  },
+  "generated_utc": "2026-12-27T05:25:03.019Z",
+  "note": "best-effort jsdom playthrough; NOT part of the objective check.json score"
+}

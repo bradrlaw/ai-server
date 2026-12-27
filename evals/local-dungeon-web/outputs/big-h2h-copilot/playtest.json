@@ -1,0 +1,78 @@
+{
+  "label": "big-h2h-copilot",
+  "test": "local-dungeon-web",
+  "runs": {
+    "natural_fixture": {
+      "ok_input": true,
+      "steps": [
+        {
+          "label": "reach_library",
+          "send": "north",
+          "ok": true,
+          "matched": "library",
+          "hitNegative": null,
+          "excerpt": "> north— Library —Shelves of cracked leather tomes rise into shadow, and dust drifts in thin beams of light. A brass lever waits on a stone console beside the f"
+        },
+        {
+          "label": "pull_lever",
+          "send": "use lever",
+          "ok": true,
+          "matched": "passage",
+          "hitNegative": null,
+          "excerpt": "> use leverYou pull the lever. It resists, then gives with a satisfying click.Deep in the walls, iron gears grind to life. The western wall slides open, reveali"
+        },
+        {
+          "label": "reach_secret",
+          "send": "west",
+          "ok": true,
+          "matched": "secret chamber",
+          "hitNegative": null,
+          "excerpt": "> west— Secret Chamber —The air here is still and dry. An ancient scroll rests in a carved wooden cradle, and the walls are scratched with tally marks someone n"
+        }
+      ],
+      "jsErrors": [],
+      "goal_reached": true
+    },
+    "with_take": {
+      "ok_input": true,
+      "steps": [
+        {
+          "label": "reach_library",
+          "send": "north",
+          "ok": true,
+          "matched": "library",
+          "hitNegative": null,
+          "excerpt": "> north— Library —Shelves of cracked leather tomes rise into shadow, and dust drifts in thin beams of light. A brass lever waits on a stone console beside the f"
+        },
+        {
+          "label": "take_lever",
+          "send": "take lever",
+          "ok": true,
+          "matched": "take",
+          "hitNegative": null,
+          "excerpt": "> take leverThe brass lever is part of the room. You’re not taking it with you."
+        },
+        {
+          "label": "pull_lever",
+          "send": "use lever",
+          "ok": true,
+          "matched": "passage",
+          "hitNegative": null,
+          "excerpt": "> use leverYou pull the lever. It resists, then gives with a satisfying click.Deep in the walls, iron gears grind to life. The western wall slides open, reveali"
+        },
+        {
+          "label": "reach_secret",
+          "send": "west",
+          "ok": true,
+          "matched": "secret chamber",
+          "hitNegative": null,
+          "excerpt": "> west— Secret Chamber —The air here is still and dry. An ancient scroll rests in a carved wooden cradle, and the walls are scratched with tally marks someone n"
+        }
+      ],
+      "jsErrors": [],
+      "goal_reached": true
+    }
+  },
+  "generated_utc": "2026-12-27T05:24:21.500Z",
+  "note": "best-effort jsdom playthrough; NOT part of the objective check.json score"
+}

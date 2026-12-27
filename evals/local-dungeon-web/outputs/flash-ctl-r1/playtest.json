@@ -1,0 +1,78 @@
+{
+  "label": "flash-ctl-r1",
+  "test": "local-dungeon-web",
+  "runs": {
+    "natural_fixture": {
+      "ok_input": true,
+      "steps": [
+        {
+          "label": "reach_library",
+          "send": "north",
+          "ok": true,
+          "matched": "library",
+          "hitNegative": null,
+          "excerpt": "> northLibrary(First visit.)Floor-to-ceiling shelves sag under the weight of grimoires, tax ledgers, and at least forty copies of \"Overhauling Your Overlord: A "
+        },
+        {
+          "label": "pull_lever",
+          "send": "use lever",
+          "ok": true,
+          "matched": "passage",
+          "hitNegative": null,
+          "excerpt": "> use leverYou heave the iron lever. Deep in the wall, something enormous decides to cooperate.GRIND... THUD. A section of the west wall swings open, revealing "
+        },
+        {
+          "label": "reach_secret",
+          "send": "west",
+          "ok": true,
+          "matched": "secret chamber",
+          "hitNegative": null,
+          "excerpt": "> westSecret Chamber(First visit.)A hidden room, dusty and intimate, lit by glowing moss. This is where the last three owners kept the stuff they didn’t want li"
+        }
+      ],
+      "jsErrors": [],
+      "goal_reached": true
+    },
+    "with_take": {
+      "ok_input": true,
+      "steps": [
+        {
+          "label": "reach_library",
+          "send": "north",
+          "ok": true,
+          "matched": "library",
+          "hitNegative": null,
+          "excerpt": "> northLibrary(First visit.)Floor-to-ceiling shelves sag under the weight of grimoires, tax ledgers, and at least forty copies of \"Overhauling Your Overlord: A "
+        },
+        {
+          "label": "take_lever",
+          "send": "take lever",
+          "ok": true,
+          "matched": "take",
+          "hitNegative": null,
+          "excerpt": "> take leverYou don't see any \"lever\" here. Try \"look\" to survey the room."
+        },
+        {
+          "label": "pull_lever",
+          "send": "use lever",
+          "ok": true,
+          "matched": "passage",
+          "hitNegative": null,
+          "excerpt": "> use leverYou heave the iron lever. Deep in the wall, something enormous decides to cooperate.GRIND... THUD. A section of the west wall swings open, revealing "
+        },
+        {
+          "label": "reach_secret",
+          "send": "west",
+          "ok": true,
+          "matched": "secret chamber",
+          "hitNegative": null,
+          "excerpt": "> westSecret Chamber(First visit.)A hidden room, dusty and intimate, lit by glowing moss. This is where the last three owners kept the stuff they didn’t want li"
+        }
+      ],
+      "jsErrors": [],
+      "goal_reached": true
+    }
+  },
+  "generated_utc": "2026-12-27T05:30:23.246Z",
+  "note": "best-effort jsdom playthrough; NOT part of the objective check.json score"
+}

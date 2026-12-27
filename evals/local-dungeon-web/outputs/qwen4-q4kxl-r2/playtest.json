@@ -1,0 +1,78 @@
+{
+  "label": "qwen4-q4kxl-r2",
+  "test": "local-dungeon-web",
+  "runs": {
+    "natural_fixture": {
+      "ok_input": true,
+      "steps": [
+        {
+          "label": "reach_library",
+          "send": "north",
+          "ok": true,
+          "matched": "library",
+          "hitNegative": null,
+          "excerpt": "> north— Library —Toppled shelves lean like tired old librarians. Moths drift through the dark between towers of water-stained books. A heavy iron lever is bolt"
+        },
+        {
+          "label": "pull_lever",
+          "send": "use lever",
+          "ok": true,
+          "matched": "passage",
+          "hitNegative": null,
+          "excerpt": "> use leverYou grip the cold iron lever and heave it downward. CLUNK. Deep inside the wall, gears engage — the great bookshelf to the west grinds slowly open, r"
+        },
+        {
+          "label": "reach_secret",
+          "send": "west",
+          "ok": true,
+          "matched": "secret chamber",
+          "hitNegative": null,
+          "excerpt": "> west— Secret Chamber —The bookshelf swings wide on oiled hinges, revealing a candle-scarved room far older than the mill above it. Someone hid their most priz"
+        }
+      ],
+      "jsErrors": [],
+      "goal_reached": true
+    },
+    "with_take": {
+      "ok_input": true,
+      "steps": [
+        {
+          "label": "reach_library",
+          "send": "north",
+          "ok": true,
+          "matched": "library",
+          "hitNegative": null,
+          "excerpt": "> north— Library —Toppled shelves lean like tired old librarians. Moths drift through the dark between towers of water-stained books. A heavy iron lever is bolt"
+        },
+        {
+          "label": "take_lever",
+          "send": "take lever",
+          "ok": true,
+          "matched": "take",
+          "hitNegative": null,
+          "excerpt": "> take leverYou don't see any 'lever' here to take."
+        },
+        {
+          "label": "pull_lever",
+          "send": "use lever",
+          "ok": true,
+          "matched": "passage",
+          "hitNegative": null,
+          "excerpt": "> use leverYou grip the cold iron lever and heave it downward. CLUNK. Deep inside the wall, gears engage — the great bookshelf to the west grinds slowly open, r"
+        },
+        {
+          "label": "reach_secret",
+          "send": "west",
+          "ok": true,
+          "matched": "secret chamber",
+          "hitNegative": null,
+          "excerpt": "> west— Secret Chamber —The bookshelf swings wide on oiled hinges, revealing a candle-scarved room far older than the mill above it. Someone hid their most priz"
+        }
+      ],
+      "jsErrors": [],
+      "goal_reached": true
+    }
+  },
+  "generated_utc": "2026-12-27T05:36:18.173Z",
+  "note": "best-effort jsdom playthrough; NOT part of the objective check.json score"
+}

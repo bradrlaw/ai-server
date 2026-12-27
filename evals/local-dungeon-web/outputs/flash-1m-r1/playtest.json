@@ -1,0 +1,78 @@
+{
+  "label": "flash-1m-r1",
+  "test": "local-dungeon-web",
+  "runs": {
+    "natural_fixture": {
+      "ok_input": true,
+      "steps": [
+        {
+          "label": "reach_library",
+          "send": "north",
+          "ok": true,
+          "matched": "library",
+          "hitNegative": null,
+          "excerpt": "> north— LIBRARY —A hushed Library spreads before you, its shelves sagging under the weight of mildewed tomes. A brass lever is bolted to the reading desk, and "
+        },
+        {
+          "label": "pull_lever",
+          "send": "use lever",
+          "ok": true,
+          "matched": "passage",
+          "hitNegative": null,
+          "excerpt": "> use leverYou heave the brass lever. Somewhere inside the wall, three centuries of dust rearrange themselves.With a grinding groan, the great oak bookshelf swi"
+        },
+        {
+          "label": "reach_secret",
+          "send": "west",
+          "ok": true,
+          "matched": "secret chamber",
+          "hitNegative": null,
+          "excerpt": "> west— SECRET CHAMBER —Behind the bookshelf lies a Secret Chamber no map has ever admitted to. Crystals in the walls hum a soft blue note, and a single ancient"
+        }
+      ],
+      "jsErrors": [],
+      "goal_reached": true
+    },
+    "with_take": {
+      "ok_input": true,
+      "steps": [
+        {
+          "label": "reach_library",
+          "send": "north",
+          "ok": true,
+          "matched": "library",
+          "hitNegative": null,
+          "excerpt": "> north— LIBRARY —A hushed Library spreads before you, its shelves sagging under the weight of mildewed tomes. A brass lever is bolted to the reading desk, and "
+        },
+        {
+          "label": "take_lever",
+          "send": "take lever",
+          "ok": true,
+          "matched": "take",
+          "hitNegative": null,
+          "excerpt": "> take leverThat is bolted to the dungeon itself. You respect the ambition, but no."
+        },
+        {
+          "label": "pull_lever",
+          "send": "use lever",
+          "ok": true,
+          "matched": "passage",
+          "hitNegative": null,
+          "excerpt": "> use leverYou heave the brass lever. Somewhere inside the wall, three centuries of dust rearrange themselves.With a grinding groan, the great oak bookshelf swi"
+        },
+        {
+          "label": "reach_secret",
+          "send": "west",
+          "ok": true,
+          "matched": "secret chamber",
+          "hitNegative": null,
+          "excerpt": "> west— SECRET CHAMBER —Behind the bookshelf lies a Secret Chamber no map has ever admitted to. Crystals in the walls hum a soft blue note, and a single ancient"
+        }
+      ],
+      "jsErrors": [],
+      "goal_reached": true
+    }
+  },
+  "generated_utc": "2026-12-27T05:29:58.069Z",
+  "note": "best-effort jsdom playthrough; NOT part of the objective check.json score"
+}

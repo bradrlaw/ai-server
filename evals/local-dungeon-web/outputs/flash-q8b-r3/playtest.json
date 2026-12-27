@@ -1,0 +1,78 @@
+{
+  "label": "flash-q8b-r3",
+  "test": "local-dungeon-web",
+  "runs": {
+    "natural_fixture": {
+      "ok_input": true,
+      "steps": [
+        {
+          "label": "reach_library",
+          "send": "north",
+          "ok": true,
+          "matched": "library",
+          "hitNegative": null,
+          "excerpt": "> north[ Dusty Library ]Rows of mildewed bookshelves stretch into the shadows. The books here are all titles no one asked for: \"1,000 Uses for Slime\", \"The Poli"
+        },
+        {
+          "label": "pull_lever",
+          "send": "use lever",
+          "ok": true,
+          "matched": "secret",
+          "hitNegative": null,
+          "excerpt": "> use leverYou grip the iron lever and pull with your whole body. For one hopeful second, nothing — then the entire western wall GRINDS inward, shelves swinging"
+        },
+        {
+          "label": "reach_secret",
+          "send": "west",
+          "ok": true,
+          "matched": "secret chamber",
+          "hitNegative": null,
+          "excerpt": "> west[ Secret Chamber ]A hidden chamber, small and dry, revealed when the library lever ground the western wall open. A reading stand holds a single ANCIENT SC"
+        }
+      ],
+      "jsErrors": [],
+      "goal_reached": true
+    },
+    "with_take": {
+      "ok_input": true,
+      "steps": [
+        {
+          "label": "reach_library",
+          "send": "north",
+          "ok": true,
+          "matched": "library",
+          "hitNegative": null,
+          "excerpt": "> north[ Dusty Library ]Rows of mildewed bookshelves stretch into the shadows. The books here are all titles no one asked for: \"1,000 Uses for Slime\", \"The Poli"
+        },
+        {
+          "label": "take_lever",
+          "send": "take lever",
+          "ok": true,
+          "matched": "take",
+          "hitNegative": null,
+          "excerpt": "> take leverThere is no \"lever\" here to take. Look around first — try \"look\"."
+        },
+        {
+          "label": "pull_lever",
+          "send": "use lever",
+          "ok": true,
+          "matched": "secret",
+          "hitNegative": null,
+          "excerpt": "> use leverYou grip the iron lever and pull with your whole body. For one hopeful second, nothing — then the entire western wall GRINDS inward, shelves swinging"
+        },
+        {
+          "label": "reach_secret",
+          "send": "west",
+          "ok": true,
+          "matched": "secret chamber",
+          "hitNegative": null,
+          "excerpt": "> west[ Secret Chamber ]A hidden chamber, small and dry, revealed when the library lever ground the western wall open. A reading stand holds a single ANCIENT SC"
+        }
+      ],
+      "jsErrors": [],
+      "goal_reached": true
+    }
+  },
+  "generated_utc": "2026-12-27T05:35:22.899Z",
+  "note": "best-effort jsdom playthrough; NOT part of the objective check.json score"
+}

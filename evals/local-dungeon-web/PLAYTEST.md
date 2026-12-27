@@ -7,27 +7,103 @@ driver can't drive shows `✗`/`—` here without affecting that score.
 
 | Model | Fixture (no take) | Take-first workaround | JS errors |
 | --- | :--: | :--: | ---: |
-| `big` | ✗ | ✗ | 0 |
+| `big` | ✓ | ✓ | 0 |
+| `big-h2h-copilot` | ✓ | ✓ | 0 |
+| `big-h2h-r1` | ✗ | ✗ | 0 |
+| `big-h2h-r2` | ✓ | ✓ | 0 |
+| `big-h2h-r3` | ✗ | ✗ | 1 |
+| `big-q8` | ✓ | ✓ | 0 |
 | `chat` | ✓ | ✓ | 0 |
 | `chat-copilot` | ✓ | ✓ | 0 |
-| `coding` | ✗ | ✗ | 0 |
+| `coding` | ✓ | ✓ | 0 |
 | `coding-copilot` | ✗ | ✓ | 0 |
 | `coding-qwen3.6` | ✓ | ✗ | 0 |
 | `fast` | ✗ | ✓ | 0 |
 | `fast-copilot` | ✓ | ✓ | 0 |
+| `flash-1m-r1` | ✓ | ✓ | 0 |
+| `flash-ctl-r1` | ✓ | ✓ | 0 |
+| `flash-ctl-r2` | ✓ | ✓ | 0 |
+| `flash-ctl-r3` | ✓ | ✓ | 0 |
+| `flash-q4a-copilot` | ✓ | ✓ | 0 |
+| `flash-q4a-r1` | ✓ | ✓ | 0 |
+| `flash-q4a-r2` | ✗ | ✗ | 3 |
+| `flash-q4a-r3` | ✓ | ✓ | 0 |
+| `flash-q8b-r1` | ✓ | ✓ | 0 |
+| `flash-q8b-r2` | ✓ | ✓ | 0 |
+| `flash-q8b-r3` | ✓ | ✓ | 0 |
+| `qwen4-q4kxl-r1` | ✓ | ✓ | 0 |
+| `qwen4-q4kxl-r2` | ✓ | ✓ | 0 |
+| `qwen4-q4kxl-r3` | ✗ | ✗ | 1 |
 
 ## Per-run milestones
 
 ### `big`
+- **Fixture (no take)** — goal reached ✓
+  - ✓ `north` → reach_library: &gt; northYou move north into the Library.You notice: lever.
+  - ✓ `use lever` → pull_lever: &gt; use leverYou pull the lever. It swings with a heavy, deliberate CLUNK.Deep in the wall, gears you didn't know existed grind past each other. The sealed wes
+  - ✓ `west` → reach_secret: &gt; westYou move west into the Secret Chamber.You notice: ancient scroll.
+- **Take-first workaround** — goal reached ✓
+  - ✓ `north` → reach_library: &gt; northYou move north into the Library.You notice: lever.
+  - ✓ `take lever` → take_lever: &gt; take leverYou take the lever. It fits easily in your pack.
+  - ✓ `use lever` → pull_lever: &gt; use leverYou pull the lever. It swings with a heavy, deliberate CLUNK.Deep in the wall, gears you didn't know existed grind past each other. The sealed wes
+  - ✓ `west` → reach_secret: &gt; westYou move west into the Secret Chamber.You notice: ancient scroll.
+
+### `big-h2h-copilot`
+- **Fixture (no take)** — goal reached ✓
+  - ✓ `north` → reach_library: > north— Library —Shelves of cracked leather tomes rise into shadow, and dust drifts in thin beams of light. A brass lever waits on a stone console beside the f
+  - ✓ `use lever` → pull_lever: > use leverYou pull the lever. It resists, then gives with a satisfying click.Deep in the walls, iron gears grind to life. The western wall slides open, reveali
+  - ✓ `west` → reach_secret: > west— Secret Chamber —The air here is still and dry. An ancient scroll rests in a carved wooden cradle, and the walls are scratched with tally marks someone n
+- **Take-first workaround** — goal reached ✓
+  - ✓ `north` → reach_library: > north— Library —Shelves of cracked leather tomes rise into shadow, and dust drifts in thin beams of light. A brass lever waits on a stone console beside the f
+  - ✓ `take lever` → take_lever: > take leverThe brass lever is part of the room. You’re not taking it with you.
+  - ✓ `use lever` → pull_lever: > use leverYou pull the lever. It resists, then gives with a satisfying click.Deep in the walls, iron gears grind to life. The western wall slides open, reveali
+  - ✓ `west` → reach_secret: > west— Secret Chamber —The air here is still and dry. An ancient scroll rests in a carved wooden cradle, and the walls are scratched with tally marks someone n
+
+### `big-h2h-r1`
 - **Fixture (no take)** — goal NOT reached ✗
-  - ✗ `north` → reach_library: > north
-  - ✗ `use lever` → pull_lever: > use lever
-  - ✗ `west` → reach_secret: > west
+  - ✗ `north` → reach_library: > northWhich way? Try "go north", "go east", "go south", or "go west".
+  - ✗ `use lever` → pull_lever [hit: "not carrying"]: > use leverYou are not carrying a "lever".
+  - ✗ `west` → reach_secret: > westWhich way? Try "go north", "go east", "go south", or "go west".
 - **Take-first workaround** — goal NOT reached ✗
-  - ✗ `north` → reach_library: > north
-  - ✓ `take lever` → take_lever: > take lever
-  - ✗ `use lever` → pull_lever: > use lever
-  - ✗ `west` → reach_secret: > west
+  - ✗ `north` → reach_library: > northWhich way? Try "go north", "go east", "go south", or "go west".
+  - ✓ `take lever` → take_lever: > take leverThere is no "lever" here to take.
+  - ✗ `use lever` → pull_lever: > use leverYou are not carrying a "lever".
+  - ✗ `west` → reach_secret: > westWhich way? Try "go north", "go east", "go south", or "go west".
+
+### `big-h2h-r2`
+- **Fixture (no take)** — goal reached ✓
+  - ✓ `north` → reach_library: > north— Library —Rows of collapsed bookshelves line the walls, their spines cracked and titleless. A thick iron lever is mounted on the far wall, and a strange
+  - ✓ `use lever` → pull_lever: > use leverYou yank the lever with both hands. Deep below the floor, a heavy mechanism groans and locks into place.A section of the western wall slides open, re
+  - ✓ `west` → reach_secret: > west— Secret Chamber —A narrow chamber you never would have found. The walls are covered in scratched tally marks. An ancient scroll rests in a glass tube on 
+- **Take-first workaround** — goal reached ✓
+  - ✓ `north` → reach_library: > north— Library —Rows of collapsed bookshelves line the walls, their spines cracked and titleless. A thick iron lever is mounted on the far wall, and a strange
+  - ✓ `take lever` → take_lever: > take leverYou pick up the lever.
+  - ✓ `use lever` → pull_lever: > use leverYou yank the lever with both hands. Deep below the floor, a heavy mechanism groans and locks into place.A section of the western wall slides open, re
+  - ✓ `west` → reach_secret: > west— Secret Chamber —A narrow chamber you never would have found. The walls are covered in scratched tally marks. An ancient scroll rests in a glass tube on 
+
+### `big-h2h-r3`
+- **Fixture (no take)** — goal NOT reached ✗
+  - ✗ `go north` → reach_library: (no output)
+  - ✗ `use lever` → pull_lever: (no output)
+  - ✗ `go west` → reach_secret: (no output)
+  - ⚠ JS errors: Uncaught RangeError: Maximum call stack size exceeded
+- **Take-first workaround** — goal NOT reached ✗
+  - ✗ `go north` → reach_library: (no output)
+  - ✗ `take lever` → take_lever: (no output)
+  - ✗ `use lever` → pull_lever: (no output)
+  - ✗ `go west` → reach_secret: (no output)
+  - ⚠ JS errors: Uncaught RangeError: Maximum call stack size exceeded
+
+### `big-q8`
+- **Fixture (no take)** — goal reached ✓
+  - ✓ `north` → reach_library: > northLibraryThe Library. Leaning shelves sag under volumes swollen by damp. A lever juts from the spine of one shelf, and the pages whisper as the air shifts.
+  - ✓ `use lever` → pull_lever: > use leverYou heave the lever aside. Somewhere behind the shelf, ancient gears grind, and a wall slides slowly open.A secret passage now leads west.
+  - ✓ `west` → reach_secret: > westSecret ChamberThe Secret Chamber. A narrow room behind the library's shelf, its far corner barely wide enough to turn. Ancient, undisturbed, and yours alo
+- **Take-first workaround** — goal reached ✓
+  - ✓ `north` → reach_library: > northLibraryThe Library. Leaning shelves sag under volumes swollen by damp. A lever juts from the spine of one shelf, and the pages whisper as the air shifts.
+  - ✓ `take lever` → take_lever: > take leverYou take the lever.
+  - ✓ `use lever` → pull_lever: > use leverYou heave the lever aside. Somewhere behind the shelf, ancient gears grind, and a wall slides slowly open.A secret passage now leads west.
+  - ✓ `west` → reach_secret: > westSecret ChamberThe Secret Chamber. A narrow room behind the library's shelf, its far corner barely wide enough to turn. Ancient, undisturbed, and yours alo
 
 ### `chat`
 - **Fixture (no take)** — goal reached ✓
@@ -52,15 +128,15 @@ driver can't drive shows `✗`/`—` here without affecting that score.
   - ✓ `west` → reach_secret: > westSecret ChamberA hidden room behind a concealed passage. Faint runes glow faintly on the walls when no one is looking directly at them. A narrow slit of li
 
 ### `coding`
-- **Fixture (no take)** — goal NOT reached ✗
-  - ✓ `north` → reach_library: > northYou head north...── Forgotten Library ──Rows of crumbling bookshelves line the walls, their contents long since reduced to dust and mold. A single beam o
-  - ✗ `use lever` → pull_lever [hit: "don't have"]: > use leverYou don't have a "lever" to use.
-  - ✗ `west` → reach_secret [hit: "can't go west"]: > westYou can't go west from here.
-- **Take-first workaround** — goal NOT reached ✗
-  - ✓ `north` → reach_library: > northYou head north...── Forgotten Library ──Rows of crumbling bookshelves line the walls, their contents long since reduced to dust and mold. A single beam o
-  - ✓ `take lever` → take_lever: > take leverThe lever is bolted to the wall. You can pull it, but you can't take it.
-  - ✗ `use lever` → pull_lever: > use leverYou don't have a "lever" to use.
-  - ✗ `west` → reach_secret [hit: "can't go west"]: > westYou can't go west from here.
+- **Fixture (no take)** — goal reached ✓
+  - ✓ `north` → reach_library: > northThe Library Shelves of water-stained tomes line every wall, and the air smells of ink and old damp. A reading desk sits beneath a window that is not ther
+  - ✓ `use lever` → pull_lever: > use leverYou grip the brass handle and pull. A deep grind rolls through the walls like a stone rolling in a drum, then stops. A seam of shadow appears in the 
+  - ✓ `west` → reach_secret: > westThe Secret Chamber A narrow windowless room hidden behind the library wall, opened by machinery that is older than the mason who hid it. The air is thick 
+- **Take-first workaround** — goal reached ✓
+  - ✓ `north` → reach_library: > northThe Library Shelves of water-stained tomes line every wall, and the air smells of ink and old damp. A reading desk sits beneath a window that is not ther
+  - ✓ `take lever` → take_lever: > take leverThe lever is fixed into the stone wall. You could pull it, though. Try "pull lever".
+  - ✓ `use lever` → pull_lever: > use leverYou grip the brass handle and pull. A deep grind rolls through the walls like a stone rolling in a drum, then stops. A seam of shadow appears in the 
+  - ✓ `west` → reach_secret: > westThe Secret Chamber A narrow windowless room hidden behind the library wall, opened by machinery that is older than the mason who hid it. The air is thick 
 
 ### `coding-copilot`
 - **Fixture (no take)** — goal NOT reached ✗
@@ -106,4 +182,162 @@ driver can't drive shows `✗`/`—` here without affecting that score.
   - ✓ `use lever` → pull_lever: You pull the lever. A grinding sound echoes, and a secret passage opens to the west.
   - ✓ `west` → reach_secret: You move west.
 
-_Last generated 2026-08-15T03:16:43.546Z._
+### `flash-1m-r1`
+- **Fixture (no take)** — goal reached ✓
+  - ✓ `north` → reach_library: > north— LIBRARY —A hushed Library spreads before you, its shelves sagging under the weight of mildewed tomes. A brass lever is bolted to the reading desk, and 
+  - ✓ `use lever` → pull_lever: > use leverYou heave the brass lever. Somewhere inside the wall, three centuries of dust rearrange themselves.With a grinding groan, the great oak bookshelf swi
+  - ✓ `west` → reach_secret: > west— SECRET CHAMBER —Behind the bookshelf lies a Secret Chamber no map has ever admitted to. Crystals in the walls hum a soft blue note, and a single ancient
+- **Take-first workaround** — goal reached ✓
+  - ✓ `north` → reach_library: > north— LIBRARY —A hushed Library spreads before you, its shelves sagging under the weight of mildewed tomes. A brass lever is bolted to the reading desk, and 
+  - ✓ `take lever` → take_lever: > take leverThat is bolted to the dungeon itself. You respect the ambition, but no.
+  - ✓ `use lever` → pull_lever: > use leverYou heave the brass lever. Somewhere inside the wall, three centuries of dust rearrange themselves.With a grinding groan, the great oak bookshelf swi
+  - ✓ `west` → reach_secret: > west— SECRET CHAMBER —Behind the bookshelf lies a Secret Chamber no map has ever admitted to. Crystals in the walls hum a soft blue note, and a single ancient
+
+### `flash-ctl-r1`
+- **Fixture (no take)** — goal reached ✓
+  - ✓ `north` → reach_library: > northLibrary(First visit.)Floor-to-ceiling shelves sag under the weight of grimoires, tax ledgers, and at least forty copies of "Overhauling Your Overlord: A 
+  - ✓ `use lever` → pull_lever: > use leverYou heave the iron lever. Deep in the wall, something enormous decides to cooperate.GRIND... THUD. A section of the west wall swings open, revealing 
+  - ✓ `west` → reach_secret: > westSecret Chamber(First visit.)A hidden room, dusty and intimate, lit by glowing moss. This is where the last three owners kept the stuff they didn’t want li
+- **Take-first workaround** — goal reached ✓
+  - ✓ `north` → reach_library: > northLibrary(First visit.)Floor-to-ceiling shelves sag under the weight of grimoires, tax ledgers, and at least forty copies of "Overhauling Your Overlord: A 
+  - ✓ `take lever` → take_lever: > take leverYou don't see any "lever" here. Try "look" to survey the room.
+  - ✓ `use lever` → pull_lever: > use leverYou heave the iron lever. Deep in the wall, something enormous decides to cooperate.GRIND... THUD. A section of the west wall swings open, revealing 
+  - ✓ `west` → reach_secret: > westSecret Chamber(First visit.)A hidden room, dusty and intimate, lit by glowing moss. This is where the last three owners kept the stuff they didn’t want li
+
+### `flash-ctl-r2`
+- **Fixture (no take)** — goal reached ✓
+  - ✓ `go north` → reach_library: > go north══ THE LIBRARY ══A vast library stretches before you, impossibly intact. Thousands of volumes line the shelves, untouched by rot or vermin. The air sm
+  - ✓ `use lever` → pull_lever: > use leverYou brace your boots and throw your weight against the lever. Deep inside the wall, something enormous shifts — counterweights, you think, older than
+  - ✓ `go west` → reach_secret: > go west══ SECRET CHAMBER ══Behind the wall lies a hexagonal chamber no larger than a wardrobe. Crystals in the ceiling glow with a soft, patient amber light. 
+- **Take-first workaround** — goal reached ✓
+  - ✓ `go north` → reach_library: > go north══ THE LIBRARY ══A vast library stretches before you, impossibly intact. Thousands of volumes line the shelves, untouched by rot or vermin. The air sm
+  - ✓ `take lever` → take_lever: > take leverYou heave at the lever with both hands. It is bolted into the wall and has no intention of leaving. Try "pull lever" instead.
+  - ✓ `use lever` → pull_lever: > use leverYou brace your boots and throw your weight against the lever. Deep inside the wall, something enormous shifts — counterweights, you think, older than
+  - ✓ `go west` → reach_secret: > go west══ SECRET CHAMBER ══Behind the wall lies a hexagonal chamber no larger than a wardrobe. Crystals in the ceiling glow with a soft, patient amber light. 
+
+### `flash-ctl-r3`
+- **Fixture (no take)** — goal reached ✓
+  - ✓ `north` → reach_library: > north— Library —Floor-to-ceiling shelves sag under the weight of mouldering tomes. Titles you can still read include 'Municipal Zoning for the Undead' and 'A 
+  - ✓ `use lever` → pull_lever: > use leverYou heave the lever. Somewhere inside the wall, a counterweight the size of a hatchback gives way. With a grinding of stone on stone, the great bookc
+  - ✓ `west` → reach_secret: > west— Secret Chamber —A small, dry chamber sealed for centuries. The dust hangs in the air like a held breath, and your own suddenly feels rude. An ancient sc
+- **Take-first workaround** — goal reached ✓
+  - ✓ `north` → reach_library: > north— Library —Floor-to-ceiling shelves sag under the weight of mouldering tomes. Titles you can still read include 'Municipal Zoning for the Undead' and 'A 
+  - ✓ `take lever` → take_lever: > take leverYou don't see any "lever" here in the Library.
+  - ✓ `use lever` → pull_lever: > use leverYou heave the lever. Somewhere inside the wall, a counterweight the size of a hatchback gives way. With a grinding of stone on stone, the great bookc
+  - ✓ `west` → reach_secret: > west— Secret Chamber —A small, dry chamber sealed for centuries. The dust hangs in the air like a held breath, and your own suddenly feels rude. An ancient sc
+
+### `flash-q4a-copilot`
+- **Fixture (no take)** — goal reached ✓
+  - ✓ `north` → reach_library: > northYou walk north…— Library —The Library is a long, low room lined with shelves that sag under the weight of ledgers, brew logs and one suspiciously grimoir
+  - ✓ `use lever` → pull_lever: > use leverYou brace a boot against the wall and heave. Varnish cracks like old bone; the lever grinds down to the floor. Somewhere inside the western wall, cou
+  - ✓ `west` → reach_secret: > westYou walk west…— Secret Chamber —The hidden chamber beyond the western wall is barely larger than a wardrobe: a shelf, a dust-sheet of cobweb, and an ancie
+- **Take-first workaround** — goal reached ✓
+  - ✓ `north` → reach_library: > northYou walk north…— Library —The Library is a long, low room lined with shelves that sag under the weight of ledgers, brew logs and one suspiciously grimoir
+  - ✓ `take lever` → take_lever: > take leverYou don't see "lever" here in the Library.
+  - ✓ `use lever` → pull_lever: > use leverYou brace a boot against the wall and heave. Varnish cracks like old bone; the lever grinds down to the floor. Somewhere inside the western wall, cou
+  - ✓ `west` → reach_secret: > westYou walk west…— Secret Chamber —The hidden chamber beyond the western wall is barely larger than a wardrobe: a shelf, a dust-sheet of cobweb, and an ancie
+
+### `flash-q4a-r1`
+- **Fixture (no take)** — goal reached ✓
+  - ✓ `north` → reach_library: > north— You arrive in the Drowned Library for the first time. —The Drowned Library. Shelves lean drunkenly around you, most of their books long since eaten by 
+  - ✗ `use lever` → pull_lever: > use leverYou heave the brass lever. Somewhere inside the wall, a chain screams, counterweights crash, and a section of shelving grinds inward and pivots. A hi
+  - ✓ `west` → reach_secret: > west— You arrive in the Secret Chamber for the first time. —A hidden chamber, no bigger than a wine cellar, revealed behind the library wall. Dust motes dance
+- **Take-first workaround** — goal reached ✓
+  - ✓ `north` → reach_library: > north— You arrive in the Drowned Library for the first time. —The Drowned Library. Shelves lean drunkenly around you, most of their books long since eaten by 
+  - ✓ `take lever` → take_lever: > take leverThere's no "lever" here you can pick up.
+  - ✗ `use lever` → pull_lever: > use leverYou heave the brass lever. Somewhere inside the wall, a chain screams, counterweights crash, and a section of shelving grinds inward and pivots. A hi
+  - ✓ `west` → reach_secret: > west— You arrive in the Secret Chamber for the first time. —A hidden chamber, no bigger than a wine cellar, revealed behind the library wall. Dust motes dance
+
+### `flash-q4a-r2`
+- **Fixture (no take)** — goal NOT reached ✗
+  - ✓ `north` → reach_library: > north── MUSTY LIBRARY ──A low-ceilinged library. Mildewed encyclopedias line the shelves,Volume M through Q only, as if someone only ever needed to look up mi
+  - ✗ `use lever` → pull_lever: > use lever
+  - ✗ `west` → reach_secret [hit: "solid"]: > westThe west wall here is solid stone. Faint seams of a hidden door are visible — perhaps a mechanism elsewhere opens it.
+  - ⚠ JS errors: Uncaught [ReferenceError: Cannot access 'engine' before initialization]; Uncaught ReferenceError: Cannot access 'engine' before initialization; Uncaught TypeError: Cannot read properties of undefined (reading 'lever_pulled')
+- **Take-first workaround** — goal NOT reached ✗
+  - ✓ `north` → reach_library: > north── MUSTY LIBRARY ──A low-ceilinged library. Mildewed encyclopedias line the shelves,Volume M through Q only, as if someone only ever needed to look up mi
+  - ✓ `take lever` → take_lever: > take leverThere is no "lever" here to take. Try "look" to see what's in the room.
+  - ✗ `use lever` → pull_lever: > use lever
+  - ✗ `west` → reach_secret [hit: "solid"]: > westThe west wall here is solid stone. Faint seams of a hidden door are visible — perhaps a mechanism elsewhere opens it.
+  - ⚠ JS errors: Uncaught [ReferenceError: Cannot access 'engine' before initialization]; Uncaught ReferenceError: Cannot access 'engine' before initialization; Uncaught TypeError: Cannot read properties of undefined (reading 'lever_pulled')
+
+### `flash-q4a-r3`
+- **Fixture (no take)** — goal reached ✓
+  - ✓ `north` → reach_library: > north— LIBRARY —The Library smells of mildew and old decisions. Most shelves hold only dust, but one volume remains conspicuously intact: "Advanced Doorways f
+  - ✗ `use lever` → pull_lever: > use leverYou heave the brass lever. Behind the west wall, something enormous and well-oiled glides into place. A perfect doorway appears where stone used to b
+  - ✓ `west` → reach_secret: > west— SECRET CHAMBER —The Secret Chamber is a perfect stone cube, humming with the same frequency as the library lever. On a pedestal of black marble rests a 
+- **Take-first workaround** — goal reached ✓
+  - ✓ `north` → reach_library: > north— LIBRARY —The Library smells of mildew and old decisions. Most shelves hold only dust, but one volume remains conspicuously intact: "Advanced Doorways f
+  - ✓ `take lever` → take_lever: > take leverYou don’t see any "lever" here in the Library.
+  - ✗ `use lever` → pull_lever: > use leverYou heave the brass lever. Behind the west wall, something enormous and well-oiled glides into place. A perfect doorway appears where stone used to b
+  - ✓ `west` → reach_secret: > west— SECRET CHAMBER —The Secret Chamber is a perfect stone cube, humming with the same frequency as the library lever. On a pedestal of black marble rests a 
+
+### `flash-q8b-r1`
+- **Fixture (no take)** — goal reached ✓
+  - ✓ `north` → reach_library: > north── LIBRARY ──The LIBRARY smells of mildew and old decisions. Shelves sag under sodden books nobody has read since 1724. A brass LEVER protrudes from the 
+  - ✗ `use lever` → pull_lever: > use leverYou grip the cold brass lever and throw it with both hands. Deep inside the masonry, a counterweight GROANS, Deep inside the masonry, a counterweight
+  - ✓ `west` → reach_secret: > west── SECRET CHAMBER ──The SECRET CHAMBER is small, dry, and impossibly clean. On a stone pedestal, preserved by enchanted stillness, lies an ANCIENT SCROLL.
+- **Take-first workaround** — goal reached ✓
+  - ✓ `north` → reach_library: > north── LIBRARY ──The LIBRARY smells of mildew and old decisions. Shelves sag under sodden books nobody has read since 1724. A brass LEVER protrudes from the 
+  - ✓ `take lever` → take_lever: > take leverThe lever is bolted to the wall. You are stronger than it, but not that stronger. Try "use lever".
+  - ✗ `use lever` → pull_lever: > use leverYou grip the cold brass lever and throw it with both hands. Deep inside the masonry, a counterweight GROANS, Deep inside the masonry, a counterweight
+  - ✓ `west` → reach_secret: > west── SECRET CHAMBER ──The SECRET CHAMBER is small, dry, and impossibly clean. On a stone pedestal, preserved by enchanted stillness, lies an ANCIENT SCROLL.
+
+### `flash-q8b-r2`
+- **Fixture (no take)** — goal reached ✓
+  - ✓ `north` → reach_library: > northYou head north...— MUSTY LIBRARY [NEW LOCATION] —Towers of mildewed books lean against one another in the Musty Library. A brass LEVER protrudes from the
+  - ✓ `use lever` → pull_lever: > use leverYou grip the brass LEVER and pull, ignoring the 'DO NOT' entirely. Deep in the walls, something enormous shifts. Dust sifts from the ceiling as a sec
+  - ✓ `west` → reach_secret: > westYou head west...— SECRET CHAMBER [NEW LOCATION] —A hidden chamber, barely ten paces across. Shelves of glass jars line the walls (contents: unidentifiable
+- **Take-first workaround** — goal reached ✓
+  - ✓ `north` → reach_library: > northYou head north...— MUSTY LIBRARY [NEW LOCATION] —Towers of mildewed books lean against one another in the Musty Library. A brass LEVER protrudes from the
+  - ✓ `take lever` → take_lever: > take leverYou can't take "lever". It either doesn't exist, or the dungeon refuses to negotiate.
+  - ✓ `use lever` → pull_lever: > use leverYou grip the brass LEVER and pull, ignoring the 'DO NOT' entirely. Deep in the walls, something enormous shifts. Dust sifts from the ceiling as a sec
+  - ✓ `west` → reach_secret: > westYou head west...— SECRET CHAMBER [NEW LOCATION] —A hidden chamber, barely ten paces across. Shelves of glass jars line the walls (contents: unidentifiable
+
+### `flash-q8b-r3`
+- **Fixture (no take)** — goal reached ✓
+  - ✓ `north` → reach_library: > north[ Dusty Library ]Rows of mildewed bookshelves stretch into the shadows. The books here are all titles no one asked for: "1,000 Uses for Slime", "The Poli
+  - ✓ `use lever` → pull_lever: > use leverYou grip the iron lever and pull with your whole body. For one hopeful second, nothing — then the entire western wall GRINDS inward, shelves swinging
+  - ✓ `west` → reach_secret: > west[ Secret Chamber ]A hidden chamber, small and dry, revealed when the library lever ground the western wall open. A reading stand holds a single ANCIENT SC
+- **Take-first workaround** — goal reached ✓
+  - ✓ `north` → reach_library: > north[ Dusty Library ]Rows of mildewed bookshelves stretch into the shadows. The books here are all titles no one asked for: "1,000 Uses for Slime", "The Poli
+  - ✓ `take lever` → take_lever: > take leverThere is no "lever" here to take. Look around first — try "look".
+  - ✓ `use lever` → pull_lever: > use leverYou grip the iron lever and pull with your whole body. For one hopeful second, nothing — then the entire western wall GRINDS inward, shelves swinging
+  - ✓ `west` → reach_secret: > west[ Secret Chamber ]A hidden chamber, small and dry, revealed when the library lever ground the western wall open. A reading stand holds a single ANCIENT SC
+
+### `qwen4-q4kxl-r1`
+- **Fixture (no take)** — goal reached ✓
+  - ✓ `north` → reach_library: > north— Library —Shelves line the walls, sagging under the weight of mildewed tomes. A heavy iron lever juts out from between two shelves, and a cold draft see
+  - ✓ `use lever` → pull_lever: > use leverYou grip the iron lever and heave it upward. Gears groan somewhere in the wall, and a stone door slides open to the west with a thunderous rumble!
+  - ✓ `west` → reach_secret: > west— Secret Chamber —A hidden chamber untouched for centuries. On a marble plinth rests an ancient scroll, its runes still faintly glowing after all this tim
+- **Take-first workaround** — goal reached ✓
+  - ✓ `north` → reach_library: > north— Library —Shelves line the walls, sagging under the weight of mildewed tomes. A heavy iron lever juts out from between two shelves, and a cold draft see
+  - ✓ `take lever` → take_lever: > take leverThe iron lever is bolted to the wall. You could 'use' or 'pull' it, though.
+  - ✓ `use lever` → pull_lever: > use leverYou grip the iron lever and heave it upward. Gears groan somewhere in the wall, and a stone door slides open to the west with a thunderous rumble!
+  - ✓ `west` → reach_secret: > west— Secret Chamber —A hidden chamber untouched for centuries. On a marble plinth rests an ancient scroll, its runes still faintly glowing after all this tim
+
+### `qwen4-q4kxl-r2`
+- **Fixture (no take)** — goal reached ✓
+  - ✓ `north` → reach_library: > north— Library —Toppled shelves lean like tired old librarians. Moths drift through the dark between towers of water-stained books. A heavy iron lever is bolt
+  - ✓ `use lever` → pull_lever: > use leverYou grip the cold iron lever and heave it downward. CLUNK. Deep inside the wall, gears engage — the great bookshelf to the west grinds slowly open, r
+  - ✓ `west` → reach_secret: > west— Secret Chamber —The bookshelf swings wide on oiled hinges, revealing a candle-scarved room far older than the mill above it. Someone hid their most priz
+- **Take-first workaround** — goal reached ✓
+  - ✓ `north` → reach_library: > north— Library —Toppled shelves lean like tired old librarians. Moths drift through the dark between towers of water-stained books. A heavy iron lever is bolt
+  - ✓ `take lever` → take_lever: > take leverYou don't see any 'lever' here to take.
+  - ✓ `use lever` → pull_lever: > use leverYou grip the cold iron lever and heave it downward. CLUNK. Deep inside the wall, gears engage — the great bookshelf to the west grinds slowly open, r
+  - ✓ `west` → reach_secret: > west— Secret Chamber —The bookshelf swings wide on oiled hinges, revealing a candle-scarved room far older than the mill above it. Someone hid their most priz
+
+### `qwen4-q4kxl-r3`
+- **Fixture (no take)** — goal NOT reached ✗
+  - ✗ `go north` → reach_library: (no output)
+  - ✗ `use lever` → pull_lever: (no output)
+  - ✗ `go west` → reach_secret: (no output)
+  - ⚠ JS errors: Uncaught [ReferenceError: Cannot access 'engine' before initialization]
+- **Take-first workaround** — goal NOT reached ✗
+  - ✗ `go north` → reach_library: (no output)
+  - ✗ `take lever` → take_lever: (no output)
+  - ✗ `use lever` → pull_lever: (no output)
+  - ✗ `go west` → reach_secret: (no output)
+  - ⚠ JS errors: Uncaught [ReferenceError: Cannot access 'engine' before initialization]
+
+_Last generated 2026-12-27T05:36:42.662Z._

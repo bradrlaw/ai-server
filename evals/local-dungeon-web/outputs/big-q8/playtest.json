@@ -1,0 +1,78 @@
+{
+  "label": "big-q8",
+  "test": "local-dungeon-web",
+  "runs": {
+    "natural_fixture": {
+      "ok_input": true,
+      "steps": [
+        {
+          "label": "reach_library",
+          "send": "north",
+          "ok": true,
+          "matched": "library",
+          "hitNegative": null,
+          "excerpt": "> northLibraryThe Library. Leaning shelves sag under volumes swollen by damp. A lever juts from the spine of one shelf, and the pages whisper as the air shifts."
+        },
+        {
+          "label": "pull_lever",
+          "send": "use lever",
+          "ok": true,
+          "matched": "passage",
+          "hitNegative": null,
+          "excerpt": "> use leverYou heave the lever aside. Somewhere behind the shelf, ancient gears grind, and a wall slides slowly open.A secret passage now leads west."
+        },
+        {
+          "label": "reach_secret",
+          "send": "west",
+          "ok": true,
+          "matched": "secret chamber",
+          "hitNegative": null,
+          "excerpt": "> westSecret ChamberThe Secret Chamber. A narrow room behind the library's shelf, its far corner barely wide enough to turn. Ancient, undisturbed, and yours alo"
+        }
+      ],
+      "jsErrors": [],
+      "goal_reached": true
+    },
+    "with_take": {
+      "ok_input": true,
+      "steps": [
+        {
+          "label": "reach_library",
+          "send": "north",
+          "ok": true,
+          "matched": "library",
+          "hitNegative": null,
+          "excerpt": "> northLibraryThe Library. Leaning shelves sag under volumes swollen by damp. A lever juts from the spine of one shelf, and the pages whisper as the air shifts."
+        },
+        {
+          "label": "take_lever",
+          "send": "take lever",
+          "ok": true,
+          "matched": "take",
+          "hitNegative": null,
+          "excerpt": "> take leverYou take the lever."
+        },
+        {
+          "label": "pull_lever",
+          "send": "use lever",
+          "ok": true,
+          "matched": "passage",
+          "hitNegative": null,
+          "excerpt": "> use leverYou heave the lever aside. Somewhere behind the shelf, ancient gears grind, and a wall slides slowly open.A secret passage now leads west."
+        },
+        {
+          "label": "reach_secret",
+          "send": "west",
+          "ok": true,
+          "matched": "secret chamber",
+          "hitNegative": null,
+          "excerpt": "> westSecret ChamberThe Secret Chamber. A narrow room behind the library's shelf, its far corner barely wide enough to turn. Ancient, undisturbed, and yours alo"
+        }
+      ],
+      "jsErrors": [],
+      "goal_reached": true
+    }
+  },
+  "generated_utc": "2026-12-27T05:25:58.990Z",
+  "note": "best-effort jsdom playthrough; NOT part of the objective check.json score"
+}

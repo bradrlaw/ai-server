@@ -1,0 +1,78 @@
+{
+  "label": "flash-q8b-r1",
+  "test": "local-dungeon-web",
+  "runs": {
+    "natural_fixture": {
+      "ok_input": true,
+      "steps": [
+        {
+          "label": "reach_library",
+          "send": "north",
+          "ok": true,
+          "matched": "library",
+          "hitNegative": null,
+          "excerpt": "> north── LIBRARY ──The LIBRARY smells of mildew and old decisions. Shelves sag under sodden books nobody has read since 1724. A brass LEVER protrudes from the "
+        },
+        {
+          "label": "pull_lever",
+          "send": "use lever",
+          "ok": false,
+          "matched": null,
+          "hitNegative": null,
+          "excerpt": "> use leverYou grip the cold brass lever and throw it with both hands. Deep inside the masonry, a counterweight GROANS, Deep inside the masonry, a counterweight"
+        },
+        {
+          "label": "reach_secret",
+          "send": "west",
+          "ok": true,
+          "matched": "secret chamber",
+          "hitNegative": null,
+          "excerpt": "> west── SECRET CHAMBER ──The SECRET CHAMBER is small, dry, and impossibly clean. On a stone pedestal, preserved by enchanted stillness, lies an ANCIENT SCROLL."
+        }
+      ],
+      "jsErrors": [],
+      "goal_reached": true
+    },
+    "with_take": {
+      "ok_input": true,
+      "steps": [
+        {
+          "label": "reach_library",
+          "send": "north",
+          "ok": true,
+          "matched": "library",
+          "hitNegative": null,
+          "excerpt": "> north── LIBRARY ──The LIBRARY smells of mildew and old decisions. Shelves sag under sodden books nobody has read since 1724. A brass LEVER protrudes from the "
+        },
+        {
+          "label": "take_lever",
+          "send": "take lever",
+          "ok": true,
+          "matched": "take",
+          "hitNegative": null,
+          "excerpt": "> take leverThe lever is bolted to the wall. You are stronger than it, but not that stronger. Try \"use lever\"."
+        },
+        {
+          "label": "pull_lever",
+          "send": "use lever",
+          "ok": false,
+          "matched": null,
+          "hitNegative": null,
+          "excerpt": "> use leverYou grip the cold brass lever and throw it with both hands. Deep inside the masonry, a counterweight GROANS, Deep inside the masonry, a counterweight"
+        },
+        {
+          "label": "reach_secret",
+          "send": "west",
+          "ok": true,
+          "matched": "secret chamber",
+          "hitNegative": null,
+          "excerpt": "> west── SECRET CHAMBER ──The SECRET CHAMBER is small, dry, and impossibly clean. On a stone pedestal, preserved by enchanted stillness, lies an ANCIENT SCROLL."
+        }
+      ],
+      "jsErrors": [],
+      "goal_reached": true
+    }
+  },
+  "generated_utc": "2026-12-27T05:34:04.928Z",
+  "note": "best-effort jsdom playthrough; NOT part of the objective check.json score"
+}
