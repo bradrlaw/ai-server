@@ -38,7 +38,7 @@ now also reads the UPS from NUT's `upsd` (`protect.ups`) and pushes to the same 
 |---|---|---|
 | On battery (`OB`); mains back | urgent; default | 5 min while it lasts |
 | On battery and low (`OB LB`), forced shutdown (`FSD`) | urgent | 5 / 15 min |
-| Low while on mains (`LB`): load too big for the battery | high | 1 h |
+| Low while on mains (`LB`): load too big for the battery | urgent | 1 h |
 | Overload (`OVER`), or load at `load_warn_pct` (80) | urgent | 15 min |
 | Replace battery (`RB`) or a failed self-test | urgent | 1 day |
 | UPS alarm, off or bypass | urgent | 15 min |

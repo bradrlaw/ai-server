@@ -770,7 +770,7 @@ class UpsWatch:
             send("ups:low", "aipcub: UPS battery too low for this load",
                  f"Mains power is OK, but a power cut now would take the server down almost "
                  f"at once. {now} Lower the GPU load or power caps.",
-                 "high", "low_battery", repeat=3600)
+                 "urgent", "low_battery", repeat=3600)
         if self.on_battery and "OB" not in flags:
             send("ups:online", "aipcub: mains power is back", now,
                  "default", "white_check_mark", repeat=60)
