@@ -60,9 +60,12 @@ Check a few scenes before rendering more:
 3. > Continue the trailer plan [name]. Keep the finished shots, add the next 3, assemble, then stop.
 4. Leave music, the closing fade and the upscale for the end.
 
-Finished shots are never rendered again unless you ask. A new shot can start fresh (a normal cut) or carry on from a
-finished one as one unbroken take: "make the next shot continue s03 without a cut". Any footsteps or other effects are
-then made again over the whole take, so listen to them again. Starting from a video made elsewhere is not supported.
+Finished shots are never rendered again unless you ask, except that re-rolling a shot also re-renders the ones chained after it.
+
+**Shots are chained by default:** in the same place and time, each shot starts from the last frames of the one before, in
+runs of up to three. A chain can't change the camera angle. To break it, say "hard cut to a new angle at s04" or "make
+this a montage, no chaining". When a new shot is chained to a finished one, footsteps and other effects are made again
+over the whole take, so listen to them again. Starting from a video made elsewhere is not supported.
 
 ## Length
 
