@@ -175,5 +175,6 @@ Each test describes its rubric in its `README.md`. Three parts:
 
   It writes `outputs/<label>/playtest.json` + a `PLAYTEST.md` milestone report (and a styled
   `PLAYTEST.html`, cross-linked with `summary.html`/`RESULTS.html`). This is a **separate
-  signal — NOT folded into the `check.py` score.** See `local-dungeon-web` for a worked
+  signal — NOT folded into the `check.py` score.** Each playthrough runs in its own process
+  with a time limit, so a game that crashes or hangs is marked `✗` and the rest still run. See `local-dungeon-web` for a worked
   example (it catches games that score full marks yet seal off the Secret Chamber).

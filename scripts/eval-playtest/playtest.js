@@ -11,11 +11,15 @@
  * scoreboard — DELIBERATELY separate from the objective score in check.json, so
  * a driver that simply can't drive a given UI never lowers a real score.
  *
+ * Each playthrough runs in its own child process with a time limit, so a game that
+ * crashes or hangs is marked as failed and the remaining games still run.
+ *
  * Usage:
  *   node scripts/eval-playtest/playtest.js --test local-dungeon-web
  *   node scripts/eval-playtest/playtest.js --test local-dungeon-web --labels coding,chat
  */
 "use strict";
+const { fork } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 const { JSDOM, VirtualConsole } = require("jsdom");
@@ -159,8 +163,7 @@ function unrecognized(delta) {
   return /unknown command|don't (understand|know)|not a (valid )?command|please specify|specify a direction|which direction|didn't understand/i.test(delta);
 }
 
-async function runScenario(html, scenarioRun) {
-  const jsErrors = [];
+async function runScenario(html, scenarioRun, jsErrors, onStep) {
   const vc = new VirtualConsole();
   vc.on("jsdomError", (e) => {
     const msg = (e && e.message) || String(e);
@@ -259,11 +262,70 @@ async function runScenario(html, scenarioRun) {
         matched: good, hitNegative: bad,
         excerpt: delta.replace(/\s+/g, " ").trim().slice(0, 160),
       });
+      onStep(steps[steps.length - 1]);
     }
     return { ok_input: true, steps, jsErrors };
   } finally {
     window.close();
   }
+}
+
+const firstLine = (e) => String(e).split("\n")[0];
+
+// Child side: play one scenario and report each step as it finishes, so the parent
+// keeps the finished steps if the game takes this process down.
+function childMain() {
+  const jsErrors = [];
+  // A browser logs an error from the game's async code and carries on; Node would exit.
+  const record = (e) => {
+    const msg = `Uncaught ${firstLine(e)}`;
+    if (!jsErrors.includes(msg)) jsErrors.push(msg);
+  };
+  process.on("uncaughtException", record);
+  process.on("unhandledRejection", record);
+  process.once("message", async ({ html, run }) => {
+    let res;
+    try {
+      res = await runScenario(html, run, jsErrors, (step) => process.send({ step }));
+    } catch (e) {
+      res = { ok_input: false, steps: [], jsErrors: [...jsErrors, firstLine(e)], note: "harness error" };
+    }
+    process.send({ res }, () => process.exit(0));
+  });
+}
+
+// Longest a well-behaved game can take: load + intro, then every phrasing of every
+// step waiting out both settle() calls, plus a margin.
+function timeLimit(run) {
+  const steps = run.steps.reduce((ms, s) =>
+    ms + (Array.isArray(s.send) ? s.send.length : 1) * 2 * (s.maxWait || 12000), 0);
+  return 45000 + steps;
+}
+
+function playIsolated(html, run) {
+  return new Promise((resolve) => {
+    const steps = [];
+    let res = null, timedOut = false, stderr = "";
+    const limit = timeLimit(run);
+    const child = fork(__filename, [], {
+      env: { ...process.env, PLAYTEST_CHILD: "1" },
+      stdio: ["ignore", "ignore", "pipe", "ipc"],
+    });
+    const timer = setTimeout(() => { timedOut = true; child.kill("SIGKILL"); }, limit);
+    child.stderr.on("data", (d) => { stderr = (stderr + d).slice(-20000); });
+    child.on("message", (m) => { if (m.step) steps.push(m.step); else res = m.res; });
+    child.on("error", (e) => { stderr += `\n${e}`; });
+    child.on("close", (code, signal) => {
+      clearTimeout(timer);
+      if (res) return resolve(res);
+      const why = timedOut
+        ? `game hung (stopped after ${Math.round(limit / 1000)} s)`
+        : `game crashed (${signal || `exit code ${code}`})`;
+      const detail = timedOut ? null : stderr.split("\n").find((l) => /^(\w*Error|FATAL ERROR)\b/.test(l));
+      resolve({ ok_input: true, steps, jsErrors: [detail || why], crashed: true, note: why });
+    });
+    child.send({ html, run }, () => { /* a failed send also ends in "close" */ });
+  });
 }
 
 async function main() {
@@ -289,15 +351,13 @@ async function main() {
     const runs = {};
     for (const run of scenario.runs) {
       process.stdout.write(`  ${label} :: ${run.name} … `);
-      let res;
-      try { res = await runScenario(html, run); }
-      catch (e) { res = { ok_input: false, steps: [], jsErrors: [String(e).split("\n")[0]], note: "harness error" }; }
+      const res = await playIsolated(html, run);
       const goal = run.goal_label
         ? res.steps.find((s) => s.label === run.goal_label)
         : res.steps[res.steps.length - 1];
-      res.goal_reached = !!(goal && goal.ok);
+      res.goal_reached = !res.crashed && !!(goal && goal.ok);
       runs[run.name] = res;
-      console.log(res.goal_reached ? "reached ✓" : "not reached ✗");
+      console.log((res.goal_reached ? "reached ✓" : "not reached ✗") + (res.note ? ` (${res.note})` : ""));
     }
     const report = {
       label, test: args.test,
@@ -442,4 +502,5 @@ ${milestones}
   fs.writeFileSync(path.join(testDir, "PLAYTEST.html"), doc);
 }
 
-main().catch((e) => { console.error(e); process.exit(1); });
+if (process.env.PLAYTEST_CHILD) childMain();
+else main().catch((e) => { console.error(e); process.exit(1); });
