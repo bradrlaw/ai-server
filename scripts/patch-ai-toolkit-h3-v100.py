@@ -24,11 +24,20 @@ H3 training fails on sm_70 in both dtypes:
      (extensions_built_in/diffusion_models/minimax_h3/src/transformer.py)
      fp16 training also needs the loss scaling from patch-ai-toolkit-krea2-fp16.py.
 
-B only activates when the H3 block weights are fp16, A only for bf16 on pre-sm_80 cards;
-everything else runs the stock code. Text anchors on the pinned upstream (AITK_REF in
-install-ai-toolkit.sh), applied after patch-ai-toolkit-torch26.py. Idempotent (a marker
-comment). If an anchor is missing on a newer upstream it changes nothing and exits 2.
-`--check` exits 1 if the patch is not applied.
+  C. auto-captioning (Qwen3-VL with qtype convrot8, the UI default) fails on every image, but
+     the job still ends "completed". Text generation uses ConvRot's prepared decode GEMV, which
+     training never reaches. It can't run here in any dtype: Triton 3.2 (the torch 2.6
+     pairing) can't see its helpers ("NameError: 'tl' is not defined") or flip a middle
+     dimension (its rotation kernel), and qtype convrotw4a8 also needs Triton's fp8 e4m3 type,
+     which needs sm_89+. The older fused GEMV behind it fails to compile too (int8 tl.dot).
+     Fix: cards below sm_89 skip these kernels and take the torch._int_mm path.
+     (toolkit/util/convrot_quant.py, toolkit/util/convrot_w4a8_quant.py)
+
+B only activates when the H3 block weights are fp16, A only for bf16 on pre-sm_80 cards, C only
+below sm_89; everything else runs the stock code. Text anchors on the pinned upstream (AITK_REF
+in install-ai-toolkit.sh), applied after patch-ai-toolkit-torch26.py. Idempotent, and checked per
+edit, so an install patched by an older version of this script gets just the new edits. If an anchor is missing on a newer upstream it changes nothing and exits 2.
+`--check` exits 1 if any edit is not applied.
 
 Usage: patch-ai-toolkit-h3-v100.py [--check] [REPO]   (default /srv/ai/ai-toolkit)
 """
@@ -36,6 +45,7 @@ import pathlib
 import sys
 
 CONVROT = "toolkit/util/convrot_quant.py"
+W4A8 = "toolkit/util/convrot_w4a8_quant.py"
 H3 = "extensions_built_in/diffusion_models/minimax_h3/src/transformer.py"
 MARKER = "# aiserver H3 V100 patch (ADR-0056)"
 
@@ -78,6 +88,56 @@ CONVROT_EDITS = [
     (
         "        if m <= FUSED_GEMV_MAX_M and x.is_cuda and _triton_available():\n",
         "        if m <= FUSED_GEMV_MAX_M and x.is_cuda and _triton_available() and _triton_dtype_ok(x):\n",
+        1,
+    ),
+    (
+        "def _import_triton():\n",
+        f"{MARKER}\n"
+        "def _triton_decode_ok(t: torch.Tensor) -> bool:\n"
+        "    \"\"\"Whether the decode GEMV / W4A8 kernels compile for t's card (not below sm_89\n"
+        "    with the Triton that torch 2.6 pairs with).\"\"\"\n"
+        "    return t.is_cuda and torch.cuda.get_device_capability(t.device) >= (8, 9)\n"
+        "\n"
+        "\n"
+        "def _import_triton():\n",
+        1,
+    ),
+    (
+        "            and module.in_features % 4 == 0\n"
+        "            and _triton_available()\n",
+        "            and module.in_features % 4 == 0\n"
+        "            and _triton_available()\n"
+        "            and _triton_decode_ok(x)\n",
+        1,
+    ),
+    (
+        "            args = self._gemv_args(module)\n"
+        "            if args is not None:\n"
+        "                qdata, gratio, bits = args\n",
+        "            args = self._gemv_args(module) if _triton_decode_ok(x) else None\n"
+        "            if args is not None:\n"
+        "                qdata, gratio, bits = args\n",
+        1,
+    ),
+]
+
+W4A8_EDITS = [
+    (
+        "    _triton_available,\n    rotate,\n",
+        f"    _triton_available,\n    _triton_decode_ok,  {MARKER}\n    rotate,\n",
+        1,
+    ),
+    (
+        "    if not (_triton_available() and qdata.is_cuda):\n",
+        "    if not (_triton_available() and _triton_decode_ok(qdata)):\n",
+        1,
+    ),
+    (
+        "            and module.in_features % 16 == 0\n"
+        "            and _triton_available()\n",
+        "            and module.in_features % 16 == 0\n"
+        "            and _triton_available()\n"
+        "            and _triton_decode_ok(x)\n",
         1,
     ),
 ]
@@ -209,11 +269,13 @@ H3_EDITS = [
     ),
 ]
 
-TARGETS = {CONVROT: CONVROT_EDITS, H3: H3_EDITS}
+TARGETS = {CONVROT: CONVROT_EDITS, W4A8: W4A8_EDITS, H3: H3_EDITS}
 
 
 def patch_text(text: str, edits) -> str:
     for old, new, count in edits:
+        if text.count(new) == count:
+            continue  # already applied
         found = text.count(old)
         if found != count:
             raise ValueError(f"anchor found {found}x (expected {count}): {old.splitlines()[0].strip()!r}")
@@ -230,18 +292,18 @@ def main() -> int:
     for target, edits in TARGETS.items():
         path = repo / target
         text = path.read_text()
-        if MARKER in text:
+        try:
+            new = patch_text(text, edits)
+        except ValueError as e:
+            print(f"NOT patched ({target} changed upstream?): {e}", file=sys.stderr)
+            return 2
+        if new == text:
             print(f"already patched: {target}")
             continue
         if check:
             print(f"needs patch: {target}")
             pending[target] = None
             continue
-        try:
-            new = patch_text(text, edits)
-        except ValueError as e:
-            print(f"NOT patched ({target} changed upstream?): {e}", file=sys.stderr)
-            return 2
         compile(new, str(path), "exec")
         pending[target] = (path, new)
     if check:

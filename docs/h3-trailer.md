@@ -1,5 +1,7 @@
 # Multi-shot H3 trailers (script → voice → shots → foley → cut)
 
+Just want to make one? See the [quick guide](h3-trailer-guide.md) for asking Copilot to do it.
+
 `scripts/h3_trailer.py` turns a JSON plan into a short multi-shot video (a trailer) with MiniMax-H3
 reference-to-video. Characters and voices stay consistent from shot to shot because:
 
