@@ -72,3 +72,18 @@ fp16 training needs both B and the loss scaling from the Krea 2 patch.
 - **Train H3 in bf16 only (A without B).** Works, but at ~19 s/step against ~7.6.
 - **Clamp with `nan_to_num`.** Distorts the residual where it is largest; fp32 is exact and cheap.
 - **Unquantized H3 weights.** Only the int8 ConvRot checkpoints are local; not tried.
+
+## Addendum 2026-12-27: auto-captioning
+
+- **Problem:** the UI's auto-caption job (Qwen3-VL, bf16, qtype `convrot8`, both defaults) failed on every
+  image with `NameError: 'tl' is not defined`, yet ended as "completed". The captioner logs per-file errors
+  and carries on, so check that caption files exist, not the job status.
+- **Cause:** text generation uses ConvRot's Triton decode kernels, which training never reaches. With Triton
+  3.2 (paired with torch 2.6) on sm_70 they don't compile in any dtype.
+- **Fix (part C of `scripts/patch-ai-toolkit-h3-v100.py`):** `_triton_decode_ok()` makes cards below sm_89
+  skip those kernels and use the existing `torch._int_mm` path. The training path is unchanged.
+- The script now checks each edit instead of one marker per file, so rerunning it upgrades an older patched
+  install.
+- **Checked on a V100:** `convrot8` layers match the Triton-free path in fp32/fp16/bf16 (relative
+  difference at most 5e-4), and the real captioner wrote 5 of 5 captions at ~3.3 s per image. `convrotw4a8` also works
+  but took ~22 s per image, so keep `convrot8`.
