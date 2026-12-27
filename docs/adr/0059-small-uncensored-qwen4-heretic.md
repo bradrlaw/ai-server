@@ -33,14 +33,26 @@
 - **Agent test:** Copilot CLI with its full prompt ran the H3 trailer workflow unattended on it in 49 min (two shots,
   one re-roll, upscale) while both V100s rendered. Its context peaked at about 51k tokens.
 
-### The Titan X link is at PCIe x4
-- Both Qwen4 slots are slower than ADR-0046 measured (230–250 t/s prefill, 22.5–23.3 t/s decode).
-- The kernel log shows the Titan X link at **x8** on the boots of 2026-12-12 and 2026-12-14, and at **x4** on all three boots since
-  2026-12-24. The V100s are still at x8.
-- With the experts in RAM, the link is a likely cause of the slowdown. This is not proven: nothing was measured at x8 again.
+### PCIe x4 link on the Titan X (fixed 2026-12-27)
+- The results above were measured with the Titan X link at **x4**. The kernel log shows x8 on the boots of 2026-12-12 and
+  2026-12-14, and x4 on all three boots since 2026-12-24. The V100s stayed at x8.
+- The owner reseated the card on 2026-12-27. The link is back at **x8** and holds gen 3 x8 under load.
+- Re-measured at x8 with three runs per slot on an 18k-token prompt (not the same text as above):
+
+| | x4 | x8 |
+|---|---|---|
+| Prefill, `small-uncensored` | 153–157 t/s | 201 t/s |
+| Prefill, `small` | 153–156 t/s | 201–202 t/s |
+| Decode after that prompt, both slots | 18 t/s | 18 t/s |
+
+- **The link mattered for prefill (about 30% faster at x8), not for decode.**
+- **Decode is not slower than in ADR-0046.** It falls as the context fills: `small` writes 22.3 t/s after a short prompt
+  (ADR-0046: 22.5–23.3) and 19.1 t/s after 14k tokens.
+- **Prefill is still about 11% below ADR-0046** at a similar length: 207–208 t/s on 14.2k tokens, against 233–235 t/s on
+  14.1k. The cause is unknown; the prompt text differs.
 
 ## Consequences
-- Modest speed gain today; four times the context, much less VRAM, and it handles Copilot CLI's full prompt.
+- Faster prefill and a modest decode gain; four times the context, much less VRAM, and it handles Copilot CLI's full prompt.
 - No thinking phase any more, and a different writing style from Gemma.
 - Copilot BYOK budget is now 118784 + 8192 tokens; the `small-uncensored-none` entry is gone.
 - **Rollback:** the Gemma files stay in `models/gemma-4-12b-uncensored/`. Restore the block from
