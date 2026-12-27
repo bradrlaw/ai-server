@@ -75,6 +75,7 @@ sessions) don't re-litigate settled choices or lose the reasoning behind them.
 | [0056](0056-minimax-h3-training-v100.md) | Patch ai-toolkit so MiniMax-H3 LoRAs train on the V100s: bf16 ConvRot Triton kernels fall back to torch below sm_80, fp16 overflow fixes (fp32 residual + condition_proj, x/K rescale), skip no-gradient steps; fp16 ~2.5× faster than bf16 | Accepted |
 | [0057](0057-comfyui-text-generate-v100.md) | ComfyUI fused quantized linear returns the activation dtype (`ops.py` patch), so activation-quantized LLMs in Generate Text no longer crash fp32 generation on the V100s | Accepted |
 | [0058](0058-h3-multishot-trailer-pipeline.md) | Multi-shot H3 videos: cloned-voice TTS on the Titan X locked into each shot's audio latent, MMAudio foley, scripted cut (`scripts/h3_trailer.py`) | Accepted |
+| [0059](0059-small-uncensored-qwen4-heretic.md) | `small-uncensored` becomes Qwen4-35B-A3B Heretic v3 with its experts in host RAM (same layout as `small`), replacing Gemma-4-12B at 32k | Accepted |
 
 ## Template
 Copy [`template.md`](template.md) for new records.
