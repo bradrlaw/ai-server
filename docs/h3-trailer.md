@@ -209,6 +209,9 @@ One H3 clip is at most ~10 s. For a longer unbroken shot, give the next one `"co
 
 - **How it joins:** 39 frames overlap. The new clip starts from the last 22 frames that are kept of the clip before;
   that clip's final 17 frames are thrown away. The driver renders the extra frames and trims them off again.
+- **Adding a continuation to a finished shot** works and keeps that shot's take as it is. It has no spare frames to throw
+  away, so it plays to its end and the new clip starts from its very last 22 frames. Only the new shot is rendered.
+  If the first shot has `foley`, the effects are made again, over the whole take.
 - **Scene and characters** are taken over unless the shot sets its own. Describe the action as already going on
   ("keeps walking"), in the same place and framing.
 - **Framing** follows the first shot, whatever the later scenes say. For lines, start with a close-up.
