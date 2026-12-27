@@ -1,0 +1,78 @@
+{
+  "label": "flash-q4a-copilot",
+  "test": "local-dungeon-web",
+  "runs": {
+    "natural_fixture": {
+      "ok_input": true,
+      "steps": [
+        {
+          "label": "reach_library",
+          "send": "north",
+          "ok": true,
+          "matched": "library",
+          "hitNegative": null,
+          "excerpt": "> northYou walk north…— Library —The Library is a long, low room lined with shelves that sag under the weight of ledgers, brew logs and one suspiciously grimoir"
+        },
+        {
+          "label": "pull_lever",
+          "send": "use lever",
+          "ok": true,
+          "matched": "secret",
+          "hitNegative": null,
+          "excerpt": "> use leverYou brace a boot against the wall and heave. Varnish cracks like old bone; the lever grinds down to the floor. Somewhere inside the western wall, cou"
+        },
+        {
+          "label": "reach_secret",
+          "send": "west",
+          "ok": true,
+          "matched": "secret chamber",
+          "hitNegative": null,
+          "excerpt": "> westYou walk west…— Secret Chamber —The hidden chamber beyond the western wall is barely larger than a wardrobe: a shelf, a dust-sheet of cobweb, and an ancie"
+        }
+      ],
+      "jsErrors": [],
+      "goal_reached": true
+    },
+    "with_take": {
+      "ok_input": true,
+      "steps": [
+        {
+          "label": "reach_library",
+          "send": "north",
+          "ok": true,
+          "matched": "library",
+          "hitNegative": null,
+          "excerpt": "> northYou walk north…— Library —The Library is a long, low room lined with shelves that sag under the weight of ledgers, brew logs and one suspiciously grimoir"
+        },
+        {
+          "label": "take_lever",
+          "send": "take lever",
+          "ok": true,
+          "matched": "take",
+          "hitNegative": null,
+          "excerpt": "> take leverYou don't see \"lever\" here in the Library."
+        },
+        {
+          "label": "pull_lever",
+          "send": "use lever",
+          "ok": true,
+          "matched": "secret",
+          "hitNegative": null,
+          "excerpt": "> use leverYou brace a boot against the wall and heave. Varnish cracks like old bone; the lever grinds down to the floor. Somewhere inside the western wall, cou"
+        },
+        {
+          "label": "reach_secret",
+          "send": "west",
+          "ok": true,
+          "matched": "secret chamber",
+          "hitNegative": null,
+          "excerpt": "> westYou walk west…— Secret Chamber —The hidden chamber beyond the western wall is barely larger than a wardrobe: a shelf, a dust-sheet of cobweb, and an ancie"
+        }
+      ],
+      "jsErrors": [],
+      "goal_reached": true
+    }
+  },
+  "generated_utc": "2026-12-27T05:32:05.779Z",
+  "note": "best-effort jsdom playthrough; NOT part of the objective check.json score"
+}

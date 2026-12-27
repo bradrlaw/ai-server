@@ -1,0 +1,78 @@
+{
+  "label": "flash-ctl-r2",
+  "test": "local-dungeon-web",
+  "runs": {
+    "natural_fixture": {
+      "ok_input": true,
+      "steps": [
+        {
+          "label": "reach_library",
+          "send": "go north",
+          "ok": true,
+          "matched": "library",
+          "hitNegative": null,
+          "excerpt": "> go north══ THE LIBRARY ══A vast library stretches before you, impossibly intact. Thousands of volumes line the shelves, untouched by rot or vermin. The air sm"
+        },
+        {
+          "label": "pull_lever",
+          "send": "use lever",
+          "ok": true,
+          "matched": "passage",
+          "hitNegative": null,
+          "excerpt": "> use leverYou brace your boots and throw your weight against the lever. Deep inside the wall, something enormous shifts — counterweights, you think, older than"
+        },
+        {
+          "label": "reach_secret",
+          "send": "go west",
+          "ok": true,
+          "matched": "secret chamber",
+          "hitNegative": null,
+          "excerpt": "> go west══ SECRET CHAMBER ══Behind the wall lies a hexagonal chamber no larger than a wardrobe. Crystals in the ceiling glow with a soft, patient amber light. "
+        }
+      ],
+      "jsErrors": [],
+      "goal_reached": true
+    },
+    "with_take": {
+      "ok_input": true,
+      "steps": [
+        {
+          "label": "reach_library",
+          "send": "go north",
+          "ok": true,
+          "matched": "library",
+          "hitNegative": null,
+          "excerpt": "> go north══ THE LIBRARY ══A vast library stretches before you, impossibly intact. Thousands of volumes line the shelves, untouched by rot or vermin. The air sm"
+        },
+        {
+          "label": "take_lever",
+          "send": "take lever",
+          "ok": true,
+          "matched": "take",
+          "hitNegative": null,
+          "excerpt": "> take leverYou heave at the lever with both hands. It is bolted into the wall and has no intention of leaving. Try \"pull lever\" instead."
+        },
+        {
+          "label": "pull_lever",
+          "send": "use lever",
+          "ok": true,
+          "matched": "passage",
+          "hitNegative": null,
+          "excerpt": "> use leverYou brace your boots and throw your weight against the lever. Deep inside the wall, something enormous shifts — counterweights, you think, older than"
+        },
+        {
+          "label": "reach_secret",
+          "send": "go west",
+          "ok": true,
+          "matched": "secret chamber",
+          "hitNegative": null,
+          "excerpt": "> go west══ SECRET CHAMBER ══Behind the wall lies a hexagonal chamber no larger than a wardrobe. Crystals in the ceiling glow with a soft, patient amber light. "
+        }
+      ],
+      "jsErrors": [],
+      "goal_reached": true
+    }
+  },
+  "generated_utc": "2026-12-27T05:31:18.897Z",
+  "note": "best-effort jsdom playthrough; NOT part of the objective check.json score"
+}

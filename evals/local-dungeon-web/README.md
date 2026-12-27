@@ -116,7 +116,8 @@ and writes `outputs/<label>/playtest.json` plus a human-readable `PLAYTEST.md`
 (and a styled `PLAYTEST.html`, cross-linked from `summary.html`) with per-command
 milestones. This is a **separate playability signal — it is NOT
 folded into the `check.py` score.** A UI the driver genuinely can't drive shows
-`✗` without affecting the objective number.
+`✗` without affecting the objective number. So does a game that crashes or hangs:
+each playthrough runs in its own process with a time limit, and the rest still run.
 
 The driver is deliberately game-agnostic: it discovers the console element by
 tracking which container *grows* after each command (so it ignores inline

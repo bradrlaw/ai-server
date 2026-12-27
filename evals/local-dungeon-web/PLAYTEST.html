@@ -38,29 +38,110 @@ affecting that score.</p>
 <div class="wrap"><table>
   <thead><tr><th class="l">Model</th><th>Fixture (no take)</th><th>Take-first workaround</th><th>JS errors</th></tr></thead>
   <tbody>
-    <tr><td class="l"><span class="model">big</span></td><td><span class="no">✗</span></td><td><span class="no">✗</span></td><td>0</td></tr>
+    <tr><td class="l"><span class="model">big</span></td><td><span class="ok">✓</span></td><td><span class="ok">✓</span></td><td>0</td></tr>
+    <tr><td class="l"><span class="model">big-h2h-copilot</span></td><td><span class="ok">✓</span></td><td><span class="ok">✓</span></td><td>0</td></tr>
+    <tr><td class="l"><span class="model">big-h2h-r1</span></td><td><span class="no">✗</span></td><td><span class="no">✗</span></td><td>0</td></tr>
+    <tr><td class="l"><span class="model">big-h2h-r2</span></td><td><span class="ok">✓</span></td><td><span class="ok">✓</span></td><td>0</td></tr>
+    <tr><td class="l"><span class="model">big-h2h-r3</span></td><td><span class="no">✗</span></td><td><span class="no">✗</span></td><td>1</td></tr>
+    <tr><td class="l"><span class="model">big-q8</span></td><td><span class="ok">✓</span></td><td><span class="ok">✓</span></td><td>0</td></tr>
     <tr><td class="l"><span class="model">chat</span></td><td><span class="ok">✓</span></td><td><span class="ok">✓</span></td><td>0</td></tr>
     <tr><td class="l"><span class="model">chat-copilot</span></td><td><span class="ok">✓</span></td><td><span class="ok">✓</span></td><td>0</td></tr>
-    <tr><td class="l"><span class="model">coding</span></td><td><span class="no">✗</span></td><td><span class="no">✗</span></td><td>0</td></tr>
+    <tr><td class="l"><span class="model">coding</span></td><td><span class="ok">✓</span></td><td><span class="ok">✓</span></td><td>0</td></tr>
     <tr><td class="l"><span class="model">coding-copilot</span></td><td><span class="no">✗</span></td><td><span class="ok">✓</span></td><td>0</td></tr>
     <tr><td class="l"><span class="model">coding-qwen3.6</span></td><td><span class="ok">✓</span></td><td><span class="no">✗</span></td><td>0</td></tr>
     <tr><td class="l"><span class="model">fast</span></td><td><span class="no">✗</span></td><td><span class="ok">✓</span></td><td>0</td></tr>
     <tr><td class="l"><span class="model">fast-copilot</span></td><td><span class="ok">✓</span></td><td><span class="ok">✓</span></td><td>0</td></tr>
+    <tr><td class="l"><span class="model">flash-1m-r1</span></td><td><span class="ok">✓</span></td><td><span class="ok">✓</span></td><td>0</td></tr>
+    <tr><td class="l"><span class="model">flash-ctl-r1</span></td><td><span class="ok">✓</span></td><td><span class="ok">✓</span></td><td>0</td></tr>
+    <tr><td class="l"><span class="model">flash-ctl-r2</span></td><td><span class="ok">✓</span></td><td><span class="ok">✓</span></td><td>0</td></tr>
+    <tr><td class="l"><span class="model">flash-ctl-r3</span></td><td><span class="ok">✓</span></td><td><span class="ok">✓</span></td><td>0</td></tr>
+    <tr><td class="l"><span class="model">flash-q4a-copilot</span></td><td><span class="ok">✓</span></td><td><span class="ok">✓</span></td><td>0</td></tr>
+    <tr><td class="l"><span class="model">flash-q4a-r1</span></td><td><span class="ok">✓</span></td><td><span class="ok">✓</span></td><td>0</td></tr>
+    <tr><td class="l"><span class="model">flash-q4a-r2</span></td><td><span class="no">✗</span></td><td><span class="no">✗</span></td><td>3</td></tr>
+    <tr><td class="l"><span class="model">flash-q4a-r3</span></td><td><span class="ok">✓</span></td><td><span class="ok">✓</span></td><td>0</td></tr>
+    <tr><td class="l"><span class="model">flash-q8b-r1</span></td><td><span class="ok">✓</span></td><td><span class="ok">✓</span></td><td>0</td></tr>
+    <tr><td class="l"><span class="model">flash-q8b-r2</span></td><td><span class="ok">✓</span></td><td><span class="ok">✓</span></td><td>0</td></tr>
+    <tr><td class="l"><span class="model">flash-q8b-r3</span></td><td><span class="ok">✓</span></td><td><span class="ok">✓</span></td><td>0</td></tr>
+    <tr><td class="l"><span class="model">qwen4-q4kxl-r1</span></td><td><span class="ok">✓</span></td><td><span class="ok">✓</span></td><td>0</td></tr>
+    <tr><td class="l"><span class="model">qwen4-q4kxl-r2</span></td><td><span class="ok">✓</span></td><td><span class="ok">✓</span></td><td>0</td></tr>
+    <tr><td class="l"><span class="model">qwen4-q4kxl-r3</span></td><td><span class="no">✗</span></td><td><span class="no">✗</span></td><td>1</td></tr>
   </tbody>
 </table></div>
 
 <h2>Per-run milestones</h2>
   <div class="run">
     <h2 style="margin-top:0"><code>big</code></h2>
+      <h3>Fixture (no take) — <span class="ok">goal reached ✓</span></h3>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">north</span> → reach_library: <span class="ex">&amp;gt; northYou move north into the Library.You notice: lever.</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">&amp;gt; use leverYou pull the lever. It swings with a heavy, deliberate CLUNK.Deep in the wall, gears you didn&#39;t know existed grind past each other. The sealed wes</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">west</span> → reach_secret: <span class="ex">&amp;gt; westYou move west into the Secret Chamber.You notice: ancient scroll.</span></div>
+      <h3>Take-first workaround — <span class="ok">goal reached ✓</span></h3>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">north</span> → reach_library: <span class="ex">&amp;gt; northYou move north into the Library.You notice: lever.</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">take lever</span> → take_lever: <span class="ex">&amp;gt; take leverYou take the lever. It fits easily in your pack.</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">&amp;gt; use leverYou pull the lever. It swings with a heavy, deliberate CLUNK.Deep in the wall, gears you didn&#39;t know existed grind past each other. The sealed wes</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">west</span> → reach_secret: <span class="ex">&amp;gt; westYou move west into the Secret Chamber.You notice: ancient scroll.</span></div>
+  </div>
+  <div class="run">
+    <h2 style="margin-top:0"><code>big-h2h-copilot</code></h2>
+      <h3>Fixture (no take) — <span class="ok">goal reached ✓</span></h3>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">north</span> → reach_library: <span class="ex">&gt; north— Library —Shelves of cracked leather tomes rise into shadow, and dust drifts in thin beams of light. A brass lever waits on a stone console beside the f</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">&gt; use leverYou pull the lever. It resists, then gives with a satisfying click.Deep in the walls, iron gears grind to life. The western wall slides open, reveali</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">west</span> → reach_secret: <span class="ex">&gt; west— Secret Chamber —The air here is still and dry. An ancient scroll rests in a carved wooden cradle, and the walls are scratched with tally marks someone n</span></div>
+      <h3>Take-first workaround — <span class="ok">goal reached ✓</span></h3>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">north</span> → reach_library: <span class="ex">&gt; north— Library —Shelves of cracked leather tomes rise into shadow, and dust drifts in thin beams of light. A brass lever waits on a stone console beside the f</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">take lever</span> → take_lever: <span class="ex">&gt; take leverThe brass lever is part of the room. You’re not taking it with you.</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">&gt; use leverYou pull the lever. It resists, then gives with a satisfying click.Deep in the walls, iron gears grind to life. The western wall slides open, reveali</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">west</span> → reach_secret: <span class="ex">&gt; west— Secret Chamber —The air here is still and dry. An ancient scroll rests in a carved wooden cradle, and the walls are scratched with tally marks someone n</span></div>
+  </div>
+  <div class="run">
+    <h2 style="margin-top:0"><code>big-h2h-r1</code></h2>
       <h3>Fixture (no take) — <span class="no">goal NOT reached ✗</span></h3>
-      <div class="step bad"><span class="no">✗</span> <span class="cmd">north</span> → reach_library: <span class="ex">&gt; north</span></div>
-      <div class="step bad"><span class="no">✗</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">&gt; use lever</span></div>
-      <div class="step bad"><span class="no">✗</span> <span class="cmd">west</span> → reach_secret: <span class="ex">&gt; west</span></div>
+      <div class="step bad"><span class="no">✗</span> <span class="cmd">north</span> → reach_library: <span class="ex">&gt; northWhich way? Try &quot;go north&quot;, &quot;go east&quot;, &quot;go south&quot;, or &quot;go west&quot;.</span></div>
+      <div class="step bad"><span class="no">✗</span> <span class="cmd">use lever</span> → pull_lever <span class="ex">[hit: "not carrying"]</span>: <span class="ex">&gt; use leverYou are not carrying a &quot;lever&quot;.</span></div>
+      <div class="step bad"><span class="no">✗</span> <span class="cmd">west</span> → reach_secret: <span class="ex">&gt; westWhich way? Try &quot;go north&quot;, &quot;go east&quot;, &quot;go south&quot;, or &quot;go west&quot;.</span></div>
       <h3>Take-first workaround — <span class="no">goal NOT reached ✗</span></h3>
-      <div class="step bad"><span class="no">✗</span> <span class="cmd">north</span> → reach_library: <span class="ex">&gt; north</span></div>
-      <div class="step"><span class="ok">✓</span> <span class="cmd">take lever</span> → take_lever: <span class="ex">&gt; take lever</span></div>
-      <div class="step bad"><span class="no">✗</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">&gt; use lever</span></div>
-      <div class="step bad"><span class="no">✗</span> <span class="cmd">west</span> → reach_secret: <span class="ex">&gt; west</span></div>
+      <div class="step bad"><span class="no">✗</span> <span class="cmd">north</span> → reach_library: <span class="ex">&gt; northWhich way? Try &quot;go north&quot;, &quot;go east&quot;, &quot;go south&quot;, or &quot;go west&quot;.</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">take lever</span> → take_lever: <span class="ex">&gt; take leverThere is no &quot;lever&quot; here to take.</span></div>
+      <div class="step bad"><span class="no">✗</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">&gt; use leverYou are not carrying a &quot;lever&quot;.</span></div>
+      <div class="step bad"><span class="no">✗</span> <span class="cmd">west</span> → reach_secret: <span class="ex">&gt; westWhich way? Try &quot;go north&quot;, &quot;go east&quot;, &quot;go south&quot;, or &quot;go west&quot;.</span></div>
+  </div>
+  <div class="run">
+    <h2 style="margin-top:0"><code>big-h2h-r2</code></h2>
+      <h3>Fixture (no take) — <span class="ok">goal reached ✓</span></h3>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">north</span> → reach_library: <span class="ex">&gt; north— Library —Rows of collapsed bookshelves line the walls, their spines cracked and titleless. A thick iron lever is mounted on the far wall, and a strange</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">&gt; use leverYou yank the lever with both hands. Deep below the floor, a heavy mechanism groans and locks into place.A section of the western wall slides open, re</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">west</span> → reach_secret: <span class="ex">&gt; west— Secret Chamber —A narrow chamber you never would have found. The walls are covered in scratched tally marks. An ancient scroll rests in a glass tube on </span></div>
+      <h3>Take-first workaround — <span class="ok">goal reached ✓</span></h3>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">north</span> → reach_library: <span class="ex">&gt; north— Library —Rows of collapsed bookshelves line the walls, their spines cracked and titleless. A thick iron lever is mounted on the far wall, and a strange</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">take lever</span> → take_lever: <span class="ex">&gt; take leverYou pick up the lever.</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">&gt; use leverYou yank the lever with both hands. Deep below the floor, a heavy mechanism groans and locks into place.A section of the western wall slides open, re</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">west</span> → reach_secret: <span class="ex">&gt; west— Secret Chamber —A narrow chamber you never would have found. The walls are covered in scratched tally marks. An ancient scroll rests in a glass tube on </span></div>
+  </div>
+  <div class="run">
+    <h2 style="margin-top:0"><code>big-h2h-r3</code></h2>
+      <h3>Fixture (no take) — <span class="no">goal NOT reached ✗</span></h3>
+      <div class="step bad"><span class="no">✗</span> <span class="cmd">go north</span> → reach_library: <span class="ex">(no output)</span></div>
+      <div class="step bad"><span class="no">✗</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">(no output)</span></div>
+      <div class="step bad"><span class="no">✗</span> <span class="cmd">go west</span> → reach_secret: <span class="ex">(no output)</span></div>
+      <div class="err">⚠ JS errors: Uncaught RangeError: Maximum call stack size exceeded</div>
+      <h3>Take-first workaround — <span class="no">goal NOT reached ✗</span></h3>
+      <div class="step bad"><span class="no">✗</span> <span class="cmd">go north</span> → reach_library: <span class="ex">(no output)</span></div>
+      <div class="step bad"><span class="no">✗</span> <span class="cmd">take lever</span> → take_lever: <span class="ex">(no output)</span></div>
+      <div class="step bad"><span class="no">✗</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">(no output)</span></div>
+      <div class="step bad"><span class="no">✗</span> <span class="cmd">go west</span> → reach_secret: <span class="ex">(no output)</span></div>
+      <div class="err">⚠ JS errors: Uncaught RangeError: Maximum call stack size exceeded</div>
+  </div>
+  <div class="run">
+    <h2 style="margin-top:0"><code>big-q8</code></h2>
+      <h3>Fixture (no take) — <span class="ok">goal reached ✓</span></h3>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">north</span> → reach_library: <span class="ex">&gt; northLibraryThe Library. Leaning shelves sag under volumes swollen by damp. A lever juts from the spine of one shelf, and the pages whisper as the air shifts.</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">&gt; use leverYou heave the lever aside. Somewhere behind the shelf, ancient gears grind, and a wall slides slowly open.A secret passage now leads west.</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">west</span> → reach_secret: <span class="ex">&gt; westSecret ChamberThe Secret Chamber. A narrow room behind the library&#39;s shelf, its far corner barely wide enough to turn. Ancient, undisturbed, and yours alo</span></div>
+      <h3>Take-first workaround — <span class="ok">goal reached ✓</span></h3>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">north</span> → reach_library: <span class="ex">&gt; northLibraryThe Library. Leaning shelves sag under volumes swollen by damp. A lever juts from the spine of one shelf, and the pages whisper as the air shifts.</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">take lever</span> → take_lever: <span class="ex">&gt; take leverYou take the lever.</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">&gt; use leverYou heave the lever aside. Somewhere behind the shelf, ancient gears grind, and a wall slides slowly open.A secret passage now leads west.</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">west</span> → reach_secret: <span class="ex">&gt; westSecret ChamberThe Secret Chamber. A narrow room behind the library&#39;s shelf, its far corner barely wide enough to turn. Ancient, undisturbed, and yours alo</span></div>
   </div>
   <div class="run">
     <h2 style="margin-top:0"><code>chat</code></h2>
@@ -88,15 +169,15 @@ affecting that score.</p>
   </div>
   <div class="run">
     <h2 style="margin-top:0"><code>coding</code></h2>
-      <h3>Fixture (no take) — <span class="no">goal NOT reached ✗</span></h3>
-      <div class="step"><span class="ok">✓</span> <span class="cmd">north</span> → reach_library: <span class="ex">&gt; northYou head north...── Forgotten Library ──Rows of crumbling bookshelves line the walls, their contents long since reduced to dust and mold. A single beam o</span></div>
-      <div class="step bad"><span class="no">✗</span> <span class="cmd">use lever</span> → pull_lever <span class="ex">[hit: "don&#39;t have"]</span>: <span class="ex">&gt; use leverYou don&#39;t have a &quot;lever&quot; to use.</span></div>
-      <div class="step bad"><span class="no">✗</span> <span class="cmd">west</span> → reach_secret <span class="ex">[hit: "can&#39;t go west"]</span>: <span class="ex">&gt; westYou can&#39;t go west from here.</span></div>
-      <h3>Take-first workaround — <span class="no">goal NOT reached ✗</span></h3>
-      <div class="step"><span class="ok">✓</span> <span class="cmd">north</span> → reach_library: <span class="ex">&gt; northYou head north...── Forgotten Library ──Rows of crumbling bookshelves line the walls, their contents long since reduced to dust and mold. A single beam o</span></div>
-      <div class="step"><span class="ok">✓</span> <span class="cmd">take lever</span> → take_lever: <span class="ex">&gt; take leverThe lever is bolted to the wall. You can pull it, but you can&#39;t take it.</span></div>
-      <div class="step bad"><span class="no">✗</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">&gt; use leverYou don&#39;t have a &quot;lever&quot; to use.</span></div>
-      <div class="step bad"><span class="no">✗</span> <span class="cmd">west</span> → reach_secret <span class="ex">[hit: "can&#39;t go west"]</span>: <span class="ex">&gt; westYou can&#39;t go west from here.</span></div>
+      <h3>Fixture (no take) — <span class="ok">goal reached ✓</span></h3>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">north</span> → reach_library: <span class="ex">&gt; northThe Library Shelves of water-stained tomes line every wall, and the air smells of ink and old damp. A reading desk sits beneath a window that is not ther</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">&gt; use leverYou grip the brass handle and pull. A deep grind rolls through the walls like a stone rolling in a drum, then stops. A seam of shadow appears in the </span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">west</span> → reach_secret: <span class="ex">&gt; westThe Secret Chamber A narrow windowless room hidden behind the library wall, opened by machinery that is older than the mason who hid it. The air is thick </span></div>
+      <h3>Take-first workaround — <span class="ok">goal reached ✓</span></h3>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">north</span> → reach_library: <span class="ex">&gt; northThe Library Shelves of water-stained tomes line every wall, and the air smells of ink and old damp. A reading desk sits beneath a window that is not ther</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">take lever</span> → take_lever: <span class="ex">&gt; take leverThe lever is fixed into the stone wall. You could pull it, though. Try &quot;pull lever&quot;.</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">&gt; use leverYou grip the brass handle and pull. A deep grind rolls through the walls like a stone rolling in a drum, then stops. A seam of shadow appears in the </span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">west</span> → reach_secret: <span class="ex">&gt; westThe Secret Chamber A narrow windowless room hidden behind the library wall, opened by machinery that is older than the mason who hid it. The air is thick </span></div>
   </div>
   <div class="run">
     <h2 style="margin-top:0"><code>coding-copilot</code></h2>
@@ -146,6 +227,178 @@ affecting that score.</p>
       <div class="step"><span class="ok">✓</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">You pull the lever. A grinding sound echoes, and a secret passage opens to the west.</span></div>
       <div class="step"><span class="ok">✓</span> <span class="cmd">west</span> → reach_secret: <span class="ex">You move west.</span></div>
   </div>
+  <div class="run">
+    <h2 style="margin-top:0"><code>flash-1m-r1</code></h2>
+      <h3>Fixture (no take) — <span class="ok">goal reached ✓</span></h3>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">north</span> → reach_library: <span class="ex">&gt; north— LIBRARY —A hushed Library spreads before you, its shelves sagging under the weight of mildewed tomes. A brass lever is bolted to the reading desk, and </span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">&gt; use leverYou heave the brass lever. Somewhere inside the wall, three centuries of dust rearrange themselves.With a grinding groan, the great oak bookshelf swi</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">west</span> → reach_secret: <span class="ex">&gt; west— SECRET CHAMBER —Behind the bookshelf lies a Secret Chamber no map has ever admitted to. Crystals in the walls hum a soft blue note, and a single ancient</span></div>
+      <h3>Take-first workaround — <span class="ok">goal reached ✓</span></h3>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">north</span> → reach_library: <span class="ex">&gt; north— LIBRARY —A hushed Library spreads before you, its shelves sagging under the weight of mildewed tomes. A brass lever is bolted to the reading desk, and </span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">take lever</span> → take_lever: <span class="ex">&gt; take leverThat is bolted to the dungeon itself. You respect the ambition, but no.</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">&gt; use leverYou heave the brass lever. Somewhere inside the wall, three centuries of dust rearrange themselves.With a grinding groan, the great oak bookshelf swi</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">west</span> → reach_secret: <span class="ex">&gt; west— SECRET CHAMBER —Behind the bookshelf lies a Secret Chamber no map has ever admitted to. Crystals in the walls hum a soft blue note, and a single ancient</span></div>
+  </div>
+  <div class="run">
+    <h2 style="margin-top:0"><code>flash-ctl-r1</code></h2>
+      <h3>Fixture (no take) — <span class="ok">goal reached ✓</span></h3>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">north</span> → reach_library: <span class="ex">&gt; northLibrary(First visit.)Floor-to-ceiling shelves sag under the weight of grimoires, tax ledgers, and at least forty copies of &quot;Overhauling Your Overlord: A </span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">&gt; use leverYou heave the iron lever. Deep in the wall, something enormous decides to cooperate.GRIND... THUD. A section of the west wall swings open, revealing </span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">west</span> → reach_secret: <span class="ex">&gt; westSecret Chamber(First visit.)A hidden room, dusty and intimate, lit by glowing moss. This is where the last three owners kept the stuff they didn’t want li</span></div>
+      <h3>Take-first workaround — <span class="ok">goal reached ✓</span></h3>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">north</span> → reach_library: <span class="ex">&gt; northLibrary(First visit.)Floor-to-ceiling shelves sag under the weight of grimoires, tax ledgers, and at least forty copies of &quot;Overhauling Your Overlord: A </span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">take lever</span> → take_lever: <span class="ex">&gt; take leverYou don&#39;t see any &quot;lever&quot; here. Try &quot;look&quot; to survey the room.</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">&gt; use leverYou heave the iron lever. Deep in the wall, something enormous decides to cooperate.GRIND... THUD. A section of the west wall swings open, revealing </span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">west</span> → reach_secret: <span class="ex">&gt; westSecret Chamber(First visit.)A hidden room, dusty and intimate, lit by glowing moss. This is where the last three owners kept the stuff they didn’t want li</span></div>
+  </div>
+  <div class="run">
+    <h2 style="margin-top:0"><code>flash-ctl-r2</code></h2>
+      <h3>Fixture (no take) — <span class="ok">goal reached ✓</span></h3>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">go north</span> → reach_library: <span class="ex">&gt; go north══ THE LIBRARY ══A vast library stretches before you, impossibly intact. Thousands of volumes line the shelves, untouched by rot or vermin. The air sm</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">&gt; use leverYou brace your boots and throw your weight against the lever. Deep inside the wall, something enormous shifts — counterweights, you think, older than</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">go west</span> → reach_secret: <span class="ex">&gt; go west══ SECRET CHAMBER ══Behind the wall lies a hexagonal chamber no larger than a wardrobe. Crystals in the ceiling glow with a soft, patient amber light. </span></div>
+      <h3>Take-first workaround — <span class="ok">goal reached ✓</span></h3>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">go north</span> → reach_library: <span class="ex">&gt; go north══ THE LIBRARY ══A vast library stretches before you, impossibly intact. Thousands of volumes line the shelves, untouched by rot or vermin. The air sm</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">take lever</span> → take_lever: <span class="ex">&gt; take leverYou heave at the lever with both hands. It is bolted into the wall and has no intention of leaving. Try &quot;pull lever&quot; instead.</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">&gt; use leverYou brace your boots and throw your weight against the lever. Deep inside the wall, something enormous shifts — counterweights, you think, older than</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">go west</span> → reach_secret: <span class="ex">&gt; go west══ SECRET CHAMBER ══Behind the wall lies a hexagonal chamber no larger than a wardrobe. Crystals in the ceiling glow with a soft, patient amber light. </span></div>
+  </div>
+  <div class="run">
+    <h2 style="margin-top:0"><code>flash-ctl-r3</code></h2>
+      <h3>Fixture (no take) — <span class="ok">goal reached ✓</span></h3>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">north</span> → reach_library: <span class="ex">&gt; north— Library —Floor-to-ceiling shelves sag under the weight of mouldering tomes. Titles you can still read include &#39;Municipal Zoning for the Undead&#39; and &#39;A </span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">&gt; use leverYou heave the lever. Somewhere inside the wall, a counterweight the size of a hatchback gives way. With a grinding of stone on stone, the great bookc</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">west</span> → reach_secret: <span class="ex">&gt; west— Secret Chamber —A small, dry chamber sealed for centuries. The dust hangs in the air like a held breath, and your own suddenly feels rude. An ancient sc</span></div>
+      <h3>Take-first workaround — <span class="ok">goal reached ✓</span></h3>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">north</span> → reach_library: <span class="ex">&gt; north— Library —Floor-to-ceiling shelves sag under the weight of mouldering tomes. Titles you can still read include &#39;Municipal Zoning for the Undead&#39; and &#39;A </span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">take lever</span> → take_lever: <span class="ex">&gt; take leverYou don&#39;t see any &quot;lever&quot; here in the Library.</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">&gt; use leverYou heave the lever. Somewhere inside the wall, a counterweight the size of a hatchback gives way. With a grinding of stone on stone, the great bookc</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">west</span> → reach_secret: <span class="ex">&gt; west— Secret Chamber —A small, dry chamber sealed for centuries. The dust hangs in the air like a held breath, and your own suddenly feels rude. An ancient sc</span></div>
+  </div>
+  <div class="run">
+    <h2 style="margin-top:0"><code>flash-q4a-copilot</code></h2>
+      <h3>Fixture (no take) — <span class="ok">goal reached ✓</span></h3>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">north</span> → reach_library: <span class="ex">&gt; northYou walk north…— Library —The Library is a long, low room lined with shelves that sag under the weight of ledgers, brew logs and one suspiciously grimoir</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">&gt; use leverYou brace a boot against the wall and heave. Varnish cracks like old bone; the lever grinds down to the floor. Somewhere inside the western wall, cou</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">west</span> → reach_secret: <span class="ex">&gt; westYou walk west…— Secret Chamber —The hidden chamber beyond the western wall is barely larger than a wardrobe: a shelf, a dust-sheet of cobweb, and an ancie</span></div>
+      <h3>Take-first workaround — <span class="ok">goal reached ✓</span></h3>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">north</span> → reach_library: <span class="ex">&gt; northYou walk north…— Library —The Library is a long, low room lined with shelves that sag under the weight of ledgers, brew logs and one suspiciously grimoir</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">take lever</span> → take_lever: <span class="ex">&gt; take leverYou don&#39;t see &quot;lever&quot; here in the Library.</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">&gt; use leverYou brace a boot against the wall and heave. Varnish cracks like old bone; the lever grinds down to the floor. Somewhere inside the western wall, cou</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">west</span> → reach_secret: <span class="ex">&gt; westYou walk west…— Secret Chamber —The hidden chamber beyond the western wall is barely larger than a wardrobe: a shelf, a dust-sheet of cobweb, and an ancie</span></div>
+  </div>
+  <div class="run">
+    <h2 style="margin-top:0"><code>flash-q4a-r1</code></h2>
+      <h3>Fixture (no take) — <span class="ok">goal reached ✓</span></h3>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">north</span> → reach_library: <span class="ex">&gt; north— You arrive in the Drowned Library for the first time. —The Drowned Library. Shelves lean drunkenly around you, most of their books long since eaten by </span></div>
+      <div class="step bad"><span class="no">✗</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">&gt; use leverYou heave the brass lever. Somewhere inside the wall, a chain screams, counterweights crash, and a section of shelving grinds inward and pivots. A hi</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">west</span> → reach_secret: <span class="ex">&gt; west— You arrive in the Secret Chamber for the first time. —A hidden chamber, no bigger than a wine cellar, revealed behind the library wall. Dust motes dance</span></div>
+      <h3>Take-first workaround — <span class="ok">goal reached ✓</span></h3>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">north</span> → reach_library: <span class="ex">&gt; north— You arrive in the Drowned Library for the first time. —The Drowned Library. Shelves lean drunkenly around you, most of their books long since eaten by </span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">take lever</span> → take_lever: <span class="ex">&gt; take leverThere&#39;s no &quot;lever&quot; here you can pick up.</span></div>
+      <div class="step bad"><span class="no">✗</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">&gt; use leverYou heave the brass lever. Somewhere inside the wall, a chain screams, counterweights crash, and a section of shelving grinds inward and pivots. A hi</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">west</span> → reach_secret: <span class="ex">&gt; west— You arrive in the Secret Chamber for the first time. —A hidden chamber, no bigger than a wine cellar, revealed behind the library wall. Dust motes dance</span></div>
+  </div>
+  <div class="run">
+    <h2 style="margin-top:0"><code>flash-q4a-r2</code></h2>
+      <h3>Fixture (no take) — <span class="no">goal NOT reached ✗</span></h3>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">north</span> → reach_library: <span class="ex">&gt; north── MUSTY LIBRARY ──A low-ceilinged library. Mildewed encyclopedias line the shelves,Volume M through Q only, as if someone only ever needed to look up mi</span></div>
+      <div class="step bad"><span class="no">✗</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">&gt; use lever</span></div>
+      <div class="step bad"><span class="no">✗</span> <span class="cmd">west</span> → reach_secret <span class="ex">[hit: "solid"]</span>: <span class="ex">&gt; westThe west wall here is solid stone. Faint seams of a hidden door are visible — perhaps a mechanism elsewhere opens it.</span></div>
+      <div class="err">⚠ JS errors: Uncaught [ReferenceError: Cannot access &#39;engine&#39; before initialization]; Uncaught ReferenceError: Cannot access &#39;engine&#39; before initialization; Uncaught TypeError: Cannot read properties of undefined (reading &#39;lever_pulled&#39;)</div>
+      <h3>Take-first workaround — <span class="no">goal NOT reached ✗</span></h3>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">north</span> → reach_library: <span class="ex">&gt; north── MUSTY LIBRARY ──A low-ceilinged library. Mildewed encyclopedias line the shelves,Volume M through Q only, as if someone only ever needed to look up mi</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">take lever</span> → take_lever: <span class="ex">&gt; take leverThere is no &quot;lever&quot; here to take. Try &quot;look&quot; to see what&#39;s in the room.</span></div>
+      <div class="step bad"><span class="no">✗</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">&gt; use lever</span></div>
+      <div class="step bad"><span class="no">✗</span> <span class="cmd">west</span> → reach_secret <span class="ex">[hit: "solid"]</span>: <span class="ex">&gt; westThe west wall here is solid stone. Faint seams of a hidden door are visible — perhaps a mechanism elsewhere opens it.</span></div>
+      <div class="err">⚠ JS errors: Uncaught [ReferenceError: Cannot access &#39;engine&#39; before initialization]; Uncaught ReferenceError: Cannot access &#39;engine&#39; before initialization; Uncaught TypeError: Cannot read properties of undefined (reading &#39;lever_pulled&#39;)</div>
+  </div>
+  <div class="run">
+    <h2 style="margin-top:0"><code>flash-q4a-r3</code></h2>
+      <h3>Fixture (no take) — <span class="ok">goal reached ✓</span></h3>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">north</span> → reach_library: <span class="ex">&gt; north— LIBRARY —The Library smells of mildew and old decisions. Most shelves hold only dust, but one volume remains conspicuously intact: &quot;Advanced Doorways f</span></div>
+      <div class="step bad"><span class="no">✗</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">&gt; use leverYou heave the brass lever. Behind the west wall, something enormous and well-oiled glides into place. A perfect doorway appears where stone used to b</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">west</span> → reach_secret: <span class="ex">&gt; west— SECRET CHAMBER —The Secret Chamber is a perfect stone cube, humming with the same frequency as the library lever. On a pedestal of black marble rests a </span></div>
+      <h3>Take-first workaround — <span class="ok">goal reached ✓</span></h3>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">north</span> → reach_library: <span class="ex">&gt; north— LIBRARY —The Library smells of mildew and old decisions. Most shelves hold only dust, but one volume remains conspicuously intact: &quot;Advanced Doorways f</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">take lever</span> → take_lever: <span class="ex">&gt; take leverYou don’t see any &quot;lever&quot; here in the Library.</span></div>
+      <div class="step bad"><span class="no">✗</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">&gt; use leverYou heave the brass lever. Behind the west wall, something enormous and well-oiled glides into place. A perfect doorway appears where stone used to b</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">west</span> → reach_secret: <span class="ex">&gt; west— SECRET CHAMBER —The Secret Chamber is a perfect stone cube, humming with the same frequency as the library lever. On a pedestal of black marble rests a </span></div>
+  </div>
+  <div class="run">
+    <h2 style="margin-top:0"><code>flash-q8b-r1</code></h2>
+      <h3>Fixture (no take) — <span class="ok">goal reached ✓</span></h3>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">north</span> → reach_library: <span class="ex">&gt; north── LIBRARY ──The LIBRARY smells of mildew and old decisions. Shelves sag under sodden books nobody has read since 1724. A brass LEVER protrudes from the </span></div>
+      <div class="step bad"><span class="no">✗</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">&gt; use leverYou grip the cold brass lever and throw it with both hands. Deep inside the masonry, a counterweight GROANS, Deep inside the masonry, a counterweight</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">west</span> → reach_secret: <span class="ex">&gt; west── SECRET CHAMBER ──The SECRET CHAMBER is small, dry, and impossibly clean. On a stone pedestal, preserved by enchanted stillness, lies an ANCIENT SCROLL.</span></div>
+      <h3>Take-first workaround — <span class="ok">goal reached ✓</span></h3>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">north</span> → reach_library: <span class="ex">&gt; north── LIBRARY ──The LIBRARY smells of mildew and old decisions. Shelves sag under sodden books nobody has read since 1724. A brass LEVER protrudes from the </span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">take lever</span> → take_lever: <span class="ex">&gt; take leverThe lever is bolted to the wall. You are stronger than it, but not that stronger. Try &quot;use lever&quot;.</span></div>
+      <div class="step bad"><span class="no">✗</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">&gt; use leverYou grip the cold brass lever and throw it with both hands. Deep inside the masonry, a counterweight GROANS, Deep inside the masonry, a counterweight</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">west</span> → reach_secret: <span class="ex">&gt; west── SECRET CHAMBER ──The SECRET CHAMBER is small, dry, and impossibly clean. On a stone pedestal, preserved by enchanted stillness, lies an ANCIENT SCROLL.</span></div>
+  </div>
+  <div class="run">
+    <h2 style="margin-top:0"><code>flash-q8b-r2</code></h2>
+      <h3>Fixture (no take) — <span class="ok">goal reached ✓</span></h3>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">north</span> → reach_library: <span class="ex">&gt; northYou head north...— MUSTY LIBRARY [NEW LOCATION] —Towers of mildewed books lean against one another in the Musty Library. A brass LEVER protrudes from the</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">&gt; use leverYou grip the brass LEVER and pull, ignoring the &#39;DO NOT&#39; entirely. Deep in the walls, something enormous shifts. Dust sifts from the ceiling as a sec</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">west</span> → reach_secret: <span class="ex">&gt; westYou head west...— SECRET CHAMBER [NEW LOCATION] —A hidden chamber, barely ten paces across. Shelves of glass jars line the walls (contents: unidentifiable</span></div>
+      <h3>Take-first workaround — <span class="ok">goal reached ✓</span></h3>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">north</span> → reach_library: <span class="ex">&gt; northYou head north...— MUSTY LIBRARY [NEW LOCATION] —Towers of mildewed books lean against one another in the Musty Library. A brass LEVER protrudes from the</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">take lever</span> → take_lever: <span class="ex">&gt; take leverYou can&#39;t take &quot;lever&quot;. It either doesn&#39;t exist, or the dungeon refuses to negotiate.</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">&gt; use leverYou grip the brass LEVER and pull, ignoring the &#39;DO NOT&#39; entirely. Deep in the walls, something enormous shifts. Dust sifts from the ceiling as a sec</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">west</span> → reach_secret: <span class="ex">&gt; westYou head west...— SECRET CHAMBER [NEW LOCATION] —A hidden chamber, barely ten paces across. Shelves of glass jars line the walls (contents: unidentifiable</span></div>
+  </div>
+  <div class="run">
+    <h2 style="margin-top:0"><code>flash-q8b-r3</code></h2>
+      <h3>Fixture (no take) — <span class="ok">goal reached ✓</span></h3>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">north</span> → reach_library: <span class="ex">&gt; north[ Dusty Library ]Rows of mildewed bookshelves stretch into the shadows. The books here are all titles no one asked for: &quot;1,000 Uses for Slime&quot;, &quot;The Poli</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">&gt; use leverYou grip the iron lever and pull with your whole body. For one hopeful second, nothing — then the entire western wall GRINDS inward, shelves swinging</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">west</span> → reach_secret: <span class="ex">&gt; west[ Secret Chamber ]A hidden chamber, small and dry, revealed when the library lever ground the western wall open. A reading stand holds a single ANCIENT SC</span></div>
+      <h3>Take-first workaround — <span class="ok">goal reached ✓</span></h3>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">north</span> → reach_library: <span class="ex">&gt; north[ Dusty Library ]Rows of mildewed bookshelves stretch into the shadows. The books here are all titles no one asked for: &quot;1,000 Uses for Slime&quot;, &quot;The Poli</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">take lever</span> → take_lever: <span class="ex">&gt; take leverThere is no &quot;lever&quot; here to take. Look around first — try &quot;look&quot;.</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">&gt; use leverYou grip the iron lever and pull with your whole body. For one hopeful second, nothing — then the entire western wall GRINDS inward, shelves swinging</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">west</span> → reach_secret: <span class="ex">&gt; west[ Secret Chamber ]A hidden chamber, small and dry, revealed when the library lever ground the western wall open. A reading stand holds a single ANCIENT SC</span></div>
+  </div>
+  <div class="run">
+    <h2 style="margin-top:0"><code>qwen4-q4kxl-r1</code></h2>
+      <h3>Fixture (no take) — <span class="ok">goal reached ✓</span></h3>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">north</span> → reach_library: <span class="ex">&gt; north— Library —Shelves line the walls, sagging under the weight of mildewed tomes. A heavy iron lever juts out from between two shelves, and a cold draft see</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">&gt; use leverYou grip the iron lever and heave it upward. Gears groan somewhere in the wall, and a stone door slides open to the west with a thunderous rumble!</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">west</span> → reach_secret: <span class="ex">&gt; west— Secret Chamber —A hidden chamber untouched for centuries. On a marble plinth rests an ancient scroll, its runes still faintly glowing after all this tim</span></div>
+      <h3>Take-first workaround — <span class="ok">goal reached ✓</span></h3>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">north</span> → reach_library: <span class="ex">&gt; north— Library —Shelves line the walls, sagging under the weight of mildewed tomes. A heavy iron lever juts out from between two shelves, and a cold draft see</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">take lever</span> → take_lever: <span class="ex">&gt; take leverThe iron lever is bolted to the wall. You could &#39;use&#39; or &#39;pull&#39; it, though.</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">&gt; use leverYou grip the iron lever and heave it upward. Gears groan somewhere in the wall, and a stone door slides open to the west with a thunderous rumble!</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">west</span> → reach_secret: <span class="ex">&gt; west— Secret Chamber —A hidden chamber untouched for centuries. On a marble plinth rests an ancient scroll, its runes still faintly glowing after all this tim</span></div>
+  </div>
+  <div class="run">
+    <h2 style="margin-top:0"><code>qwen4-q4kxl-r2</code></h2>
+      <h3>Fixture (no take) — <span class="ok">goal reached ✓</span></h3>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">north</span> → reach_library: <span class="ex">&gt; north— Library —Toppled shelves lean like tired old librarians. Moths drift through the dark between towers of water-stained books. A heavy iron lever is bolt</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">&gt; use leverYou grip the cold iron lever and heave it downward. CLUNK. Deep inside the wall, gears engage — the great bookshelf to the west grinds slowly open, r</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">west</span> → reach_secret: <span class="ex">&gt; west— Secret Chamber —The bookshelf swings wide on oiled hinges, revealing a candle-scarved room far older than the mill above it. Someone hid their most priz</span></div>
+      <h3>Take-first workaround — <span class="ok">goal reached ✓</span></h3>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">north</span> → reach_library: <span class="ex">&gt; north— Library —Toppled shelves lean like tired old librarians. Moths drift through the dark between towers of water-stained books. A heavy iron lever is bolt</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">take lever</span> → take_lever: <span class="ex">&gt; take leverYou don&#39;t see any &#39;lever&#39; here to take.</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">&gt; use leverYou grip the cold iron lever and heave it downward. CLUNK. Deep inside the wall, gears engage — the great bookshelf to the west grinds slowly open, r</span></div>
+      <div class="step"><span class="ok">✓</span> <span class="cmd">west</span> → reach_secret: <span class="ex">&gt; west— Secret Chamber —The bookshelf swings wide on oiled hinges, revealing a candle-scarved room far older than the mill above it. Someone hid their most priz</span></div>
+  </div>
+  <div class="run">
+    <h2 style="margin-top:0"><code>qwen4-q4kxl-r3</code></h2>
+      <h3>Fixture (no take) — <span class="no">goal NOT reached ✗</span></h3>
+      <div class="step bad"><span class="no">✗</span> <span class="cmd">go north</span> → reach_library: <span class="ex">(no output)</span></div>
+      <div class="step bad"><span class="no">✗</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">(no output)</span></div>
+      <div class="step bad"><span class="no">✗</span> <span class="cmd">go west</span> → reach_secret: <span class="ex">(no output)</span></div>
+      <div class="err">⚠ JS errors: Uncaught [ReferenceError: Cannot access &#39;engine&#39; before initialization]</div>
+      <h3>Take-first workaround — <span class="no">goal NOT reached ✗</span></h3>
+      <div class="step bad"><span class="no">✗</span> <span class="cmd">go north</span> → reach_library: <span class="ex">(no output)</span></div>
+      <div class="step bad"><span class="no">✗</span> <span class="cmd">take lever</span> → take_lever: <span class="ex">(no output)</span></div>
+      <div class="step bad"><span class="no">✗</span> <span class="cmd">use lever</span> → pull_lever: <span class="ex">(no output)</span></div>
+      <div class="step bad"><span class="no">✗</span> <span class="cmd">go west</span> → reach_secret: <span class="ex">(no output)</span></div>
+      <div class="err">⚠ JS errors: Uncaught [ReferenceError: Cannot access &#39;engine&#39; before initialization]</div>
+  </div>
 
-<p class="foot">Generated 2026-08-15T03:16:43.549Z by scripts/eval-playtest/playtest.js.</p>
+<p class="foot">Generated 2026-12-27T05:36:42.666Z by scripts/eval-playtest/playtest.js.</p>
 </body></html>

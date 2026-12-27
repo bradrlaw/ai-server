@@ -1,0 +1,78 @@
+{
+  "label": "big-h2h-r1",
+  "test": "local-dungeon-web",
+  "runs": {
+    "natural_fixture": {
+      "ok_input": true,
+      "steps": [
+        {
+          "label": "reach_library",
+          "send": "north",
+          "ok": false,
+          "matched": null,
+          "hitNegative": null,
+          "excerpt": "> northWhich way? Try \"go north\", \"go east\", \"go south\", or \"go west\"."
+        },
+        {
+          "label": "pull_lever",
+          "send": "use lever",
+          "ok": false,
+          "matched": null,
+          "hitNegative": "not carrying",
+          "excerpt": "> use leverYou are not carrying a \"lever\"."
+        },
+        {
+          "label": "reach_secret",
+          "send": "west",
+          "ok": false,
+          "matched": null,
+          "hitNegative": null,
+          "excerpt": "> westWhich way? Try \"go north\", \"go east\", \"go south\", or \"go west\"."
+        }
+      ],
+      "jsErrors": [],
+      "goal_reached": false
+    },
+    "with_take": {
+      "ok_input": true,
+      "steps": [
+        {
+          "label": "reach_library",
+          "send": "north",
+          "ok": false,
+          "matched": null,
+          "hitNegative": null,
+          "excerpt": "> northWhich way? Try \"go north\", \"go east\", \"go south\", or \"go west\"."
+        },
+        {
+          "label": "take_lever",
+          "send": "take lever",
+          "ok": true,
+          "matched": "take",
+          "hitNegative": null,
+          "excerpt": "> take leverThere is no \"lever\" here to take."
+        },
+        {
+          "label": "pull_lever",
+          "send": "use lever",
+          "ok": false,
+          "matched": null,
+          "hitNegative": null,
+          "excerpt": "> use leverYou are not carrying a \"lever\"."
+        },
+        {
+          "label": "reach_secret",
+          "send": "west",
+          "ok": false,
+          "matched": null,
+          "hitNegative": null,
+          "excerpt": "> westWhich way? Try \"go north\", \"go east\", \"go south\", or \"go west\"."
+        }
+      ],
+      "jsErrors": [],
+      "goal_reached": false
+    }
+  },
+  "generated_utc": "2026-12-27T05:24:37.460Z",
+  "note": "best-effort jsdom playthrough; NOT part of the objective check.json score"
+}

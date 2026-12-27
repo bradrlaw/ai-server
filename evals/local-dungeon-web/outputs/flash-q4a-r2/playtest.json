@@ -1,0 +1,86 @@
+{
+  "label": "flash-q4a-r2",
+  "test": "local-dungeon-web",
+  "runs": {
+    "natural_fixture": {
+      "ok_input": true,
+      "steps": [
+        {
+          "label": "reach_library",
+          "send": "north",
+          "ok": true,
+          "matched": "library",
+          "hitNegative": null,
+          "excerpt": "> north── MUSTY LIBRARY ──A low-ceilinged library. Mildewed encyclopedias line the shelves,Volume M through Q only, as if someone only ever needed to look up mi"
+        },
+        {
+          "label": "pull_lever",
+          "send": "use lever",
+          "ok": false,
+          "matched": null,
+          "hitNegative": null,
+          "excerpt": "> use lever"
+        },
+        {
+          "label": "reach_secret",
+          "send": "west",
+          "ok": false,
+          "matched": null,
+          "hitNegative": "solid",
+          "excerpt": "> westThe west wall here is solid stone. Faint seams of a hidden door are visible — perhaps a mechanism elsewhere opens it."
+        }
+      ],
+      "jsErrors": [
+        "Uncaught [ReferenceError: Cannot access 'engine' before initialization]",
+        "Uncaught ReferenceError: Cannot access 'engine' before initialization",
+        "Uncaught TypeError: Cannot read properties of undefined (reading 'lever_pulled')"
+      ],
+      "goal_reached": false
+    },
+    "with_take": {
+      "ok_input": true,
+      "steps": [
+        {
+          "label": "reach_library",
+          "send": "north",
+          "ok": true,
+          "matched": "library",
+          "hitNegative": null,
+          "excerpt": "> north── MUSTY LIBRARY ──A low-ceilinged library. Mildewed encyclopedias line the shelves,Volume M through Q only, as if someone only ever needed to look up mi"
+        },
+        {
+          "label": "take_lever",
+          "send": "take lever",
+          "ok": true,
+          "matched": "take",
+          "hitNegative": null,
+          "excerpt": "> take leverThere is no \"lever\" here to take. Try \"look\" to see what's in the room."
+        },
+        {
+          "label": "pull_lever",
+          "send": "use lever",
+          "ok": false,
+          "matched": null,
+          "hitNegative": null,
+          "excerpt": "> use lever"
+        },
+        {
+          "label": "reach_secret",
+          "send": "west",
+          "ok": false,
+          "matched": null,
+          "hitNegative": "solid",
+          "excerpt": "> westThe west wall here is solid stone. Faint seams of a hidden door are visible — perhaps a mechanism elsewhere opens it."
+        }
+      ],
+      "jsErrors": [
+        "Uncaught [ReferenceError: Cannot access 'engine' before initialization]",
+        "Uncaught ReferenceError: Cannot access 'engine' before initialization",
+        "Uncaught TypeError: Cannot read properties of undefined (reading 'lever_pulled')"
+      ],
+      "goal_reached": false
+    }
+  },
+  "generated_utc": "2026-12-27T05:32:59.317Z",
+  "note": "best-effort jsdom playthrough; NOT part of the objective check.json score"
+}

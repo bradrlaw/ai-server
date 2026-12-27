@@ -1,0 +1,78 @@
+{
+  "label": "flash-ctl-r3",
+  "test": "local-dungeon-web",
+  "runs": {
+    "natural_fixture": {
+      "ok_input": true,
+      "steps": [
+        {
+          "label": "reach_library",
+          "send": "north",
+          "ok": true,
+          "matched": "library",
+          "hitNegative": null,
+          "excerpt": "> north— Library —Floor-to-ceiling shelves sag under the weight of mouldering tomes. Titles you can still read include 'Municipal Zoning for the Undead' and 'A "
+        },
+        {
+          "label": "pull_lever",
+          "send": "use lever",
+          "ok": true,
+          "matched": "grinding",
+          "hitNegative": null,
+          "excerpt": "> use leverYou heave the lever. Somewhere inside the wall, a counterweight the size of a hatchback gives way. With a grinding of stone on stone, the great bookc"
+        },
+        {
+          "label": "reach_secret",
+          "send": "west",
+          "ok": true,
+          "matched": "secret chamber",
+          "hitNegative": null,
+          "excerpt": "> west— Secret Chamber —A small, dry chamber sealed for centuries. The dust hangs in the air like a held breath, and your own suddenly feels rude. An ancient sc"
+        }
+      ],
+      "jsErrors": [],
+      "goal_reached": true
+    },
+    "with_take": {
+      "ok_input": true,
+      "steps": [
+        {
+          "label": "reach_library",
+          "send": "north",
+          "ok": true,
+          "matched": "library",
+          "hitNegative": null,
+          "excerpt": "> north— Library —Floor-to-ceiling shelves sag under the weight of mouldering tomes. Titles you can still read include 'Municipal Zoning for the Undead' and 'A "
+        },
+        {
+          "label": "take_lever",
+          "send": "take lever",
+          "ok": true,
+          "matched": "take",
+          "hitNegative": null,
+          "excerpt": "> take leverYou don't see any \"lever\" here in the Library."
+        },
+        {
+          "label": "pull_lever",
+          "send": "use lever",
+          "ok": true,
+          "matched": "grinding",
+          "hitNegative": null,
+          "excerpt": "> use leverYou heave the lever. Somewhere inside the wall, a counterweight the size of a hatchback gives way. With a grinding of stone on stone, the great bookc"
+        },
+        {
+          "label": "reach_secret",
+          "send": "west",
+          "ok": true,
+          "matched": "secret chamber",
+          "hitNegative": null,
+          "excerpt": "> west— Secret Chamber —A small, dry chamber sealed for centuries. The dust hangs in the air like a held breath, and your own suddenly feels rude. An ancient sc"
+        }
+      ],
+      "jsErrors": [],
+      "goal_reached": true
+    }
+  },
+  "generated_utc": "2026-12-27T05:31:57.595Z",
+  "note": "best-effort jsdom playthrough; NOT part of the objective check.json score"
+}

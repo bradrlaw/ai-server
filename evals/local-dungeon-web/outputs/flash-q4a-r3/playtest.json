@@ -1,0 +1,78 @@
+{
+  "label": "flash-q4a-r3",
+  "test": "local-dungeon-web",
+  "runs": {
+    "natural_fixture": {
+      "ok_input": true,
+      "steps": [
+        {
+          "label": "reach_library",
+          "send": "north",
+          "ok": true,
+          "matched": "library",
+          "hitNegative": null,
+          "excerpt": "> north— LIBRARY —The Library smells of mildew and old decisions. Most shelves hold only dust, but one volume remains conspicuously intact: \"Advanced Doorways f"
+        },
+        {
+          "label": "pull_lever",
+          "send": "use lever",
+          "ok": false,
+          "matched": null,
+          "hitNegative": null,
+          "excerpt": "> use leverYou heave the brass lever. Behind the west wall, something enormous and well-oiled glides into place. A perfect doorway appears where stone used to b"
+        },
+        {
+          "label": "reach_secret",
+          "send": "west",
+          "ok": true,
+          "matched": "secret chamber",
+          "hitNegative": null,
+          "excerpt": "> west— SECRET CHAMBER —The Secret Chamber is a perfect stone cube, humming with the same frequency as the library lever. On a pedestal of black marble rests a "
+        }
+      ],
+      "jsErrors": [],
+      "goal_reached": true
+    },
+    "with_take": {
+      "ok_input": true,
+      "steps": [
+        {
+          "label": "reach_library",
+          "send": "north",
+          "ok": true,
+          "matched": "library",
+          "hitNegative": null,
+          "excerpt": "> north— LIBRARY —The Library smells of mildew and old decisions. Most shelves hold only dust, but one volume remains conspicuously intact: \"Advanced Doorways f"
+        },
+        {
+          "label": "take_lever",
+          "send": "take lever",
+          "ok": true,
+          "matched": "take",
+          "hitNegative": null,
+          "excerpt": "> take leverYou don’t see any \"lever\" here in the Library."
+        },
+        {
+          "label": "pull_lever",
+          "send": "use lever",
+          "ok": false,
+          "matched": null,
+          "hitNegative": null,
+          "excerpt": "> use leverYou heave the brass lever. Behind the west wall, something enormous and well-oiled glides into place. A perfect doorway appears where stone used to b"
+        },
+        {
+          "label": "reach_secret",
+          "send": "west",
+          "ok": true,
+          "matched": "secret chamber",
+          "hitNegative": null,
+          "excerpt": "> west— SECRET CHAMBER —The Secret Chamber is a perfect stone cube, humming with the same frequency as the library lever. On a pedestal of black marble rests a "
+        }
+      ],
+      "jsErrors": [],
+      "goal_reached": true
+    }
+  },
+  "generated_utc": "2026-12-27T05:33:21.676Z",
+  "note": "best-effort jsdom playthrough; NOT part of the objective check.json score"
+}

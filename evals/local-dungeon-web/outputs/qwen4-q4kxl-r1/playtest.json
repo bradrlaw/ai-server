@@ -1,0 +1,78 @@
+{
+  "label": "qwen4-q4kxl-r1",
+  "test": "local-dungeon-web",
+  "runs": {
+    "natural_fixture": {
+      "ok_input": true,
+      "steps": [
+        {
+          "label": "reach_library",
+          "send": "north",
+          "ok": true,
+          "matched": "library",
+          "hitNegative": null,
+          "excerpt": "> north— Library —Shelves line the walls, sagging under the weight of mildewed tomes. A heavy iron lever juts out from between two shelves, and a cold draft see"
+        },
+        {
+          "label": "pull_lever",
+          "send": "use lever",
+          "ok": true,
+          "matched": "slides",
+          "hitNegative": null,
+          "excerpt": "> use leverYou grip the iron lever and heave it upward. Gears groan somewhere in the wall, and a stone door slides open to the west with a thunderous rumble!"
+        },
+        {
+          "label": "reach_secret",
+          "send": "west",
+          "ok": true,
+          "matched": "secret chamber",
+          "hitNegative": null,
+          "excerpt": "> west— Secret Chamber —A hidden chamber untouched for centuries. On a marble plinth rests an ancient scroll, its runes still faintly glowing after all this tim"
+        }
+      ],
+      "jsErrors": [],
+      "goal_reached": true
+    },
+    "with_take": {
+      "ok_input": true,
+      "steps": [
+        {
+          "label": "reach_library",
+          "send": "north",
+          "ok": true,
+          "matched": "library",
+          "hitNegative": null,
+          "excerpt": "> north— Library —Shelves line the walls, sagging under the weight of mildewed tomes. A heavy iron lever juts out from between two shelves, and a cold draft see"
+        },
+        {
+          "label": "take_lever",
+          "send": "take lever",
+          "ok": true,
+          "matched": "take",
+          "hitNegative": null,
+          "excerpt": "> take leverThe iron lever is bolted to the wall. You could 'use' or 'pull' it, though."
+        },
+        {
+          "label": "pull_lever",
+          "send": "use lever",
+          "ok": true,
+          "matched": "slides",
+          "hitNegative": null,
+          "excerpt": "> use leverYou grip the iron lever and heave it upward. Gears groan somewhere in the wall, and a stone door slides open to the west with a thunderous rumble!"
+        },
+        {
+          "label": "reach_secret",
+          "send": "west",
+          "ok": true,
+          "matched": "secret chamber",
+          "hitNegative": null,
+          "excerpt": "> west— Secret Chamber —A hidden chamber untouched for centuries. On a marble plinth rests an ancient scroll, its runes still faintly glowing after all this tim"
+        }
+      ],
+      "jsErrors": [],
+      "goal_reached": true
+    }
+  },
+  "generated_utc": "2026-12-27T05:35:57.692Z",
+  "note": "best-effort jsdom playthrough; NOT part of the objective check.json score"
+}

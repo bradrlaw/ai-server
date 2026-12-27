@@ -1,0 +1,78 @@
+{
+  "label": "flash-q4a-r1",
+  "test": "local-dungeon-web",
+  "runs": {
+    "natural_fixture": {
+      "ok_input": true,
+      "steps": [
+        {
+          "label": "reach_library",
+          "send": "north",
+          "ok": true,
+          "matched": "library",
+          "hitNegative": null,
+          "excerpt": "> north— You arrive in the Drowned Library for the first time. —The Drowned Library. Shelves lean drunkenly around you, most of their books long since eaten by "
+        },
+        {
+          "label": "pull_lever",
+          "send": "use lever",
+          "ok": false,
+          "matched": null,
+          "hitNegative": null,
+          "excerpt": "> use leverYou heave the brass lever. Somewhere inside the wall, a chain screams, counterweights crash, and a section of shelving grinds inward and pivots. A hi"
+        },
+        {
+          "label": "reach_secret",
+          "send": "west",
+          "ok": true,
+          "matched": "secret chamber",
+          "hitNegative": null,
+          "excerpt": "> west— You arrive in the Secret Chamber for the first time. —A hidden chamber, no bigger than a wine cellar, revealed behind the library wall. Dust motes dance"
+        }
+      ],
+      "jsErrors": [],
+      "goal_reached": true
+    },
+    "with_take": {
+      "ok_input": true,
+      "steps": [
+        {
+          "label": "reach_library",
+          "send": "north",
+          "ok": true,
+          "matched": "library",
+          "hitNegative": null,
+          "excerpt": "> north— You arrive in the Drowned Library for the first time. —The Drowned Library. Shelves lean drunkenly around you, most of their books long since eaten by "
+        },
+        {
+          "label": "take_lever",
+          "send": "take lever",
+          "ok": true,
+          "matched": "take",
+          "hitNegative": null,
+          "excerpt": "> take leverThere's no \"lever\" here you can pick up."
+        },
+        {
+          "label": "pull_lever",
+          "send": "use lever",
+          "ok": false,
+          "matched": null,
+          "hitNegative": null,
+          "excerpt": "> use leverYou heave the brass lever. Somewhere inside the wall, a chain screams, counterweights crash, and a section of shelving grinds inward and pivots. A hi"
+        },
+        {
+          "label": "reach_secret",
+          "send": "west",
+          "ok": true,
+          "matched": "secret chamber",
+          "hitNegative": null,
+          "excerpt": "> west— You arrive in the Secret Chamber for the first time. —A hidden chamber, no bigger than a wine cellar, revealed behind the library wall. Dust motes dance"
+        }
+      ],
+      "jsErrors": [],
+      "goal_reached": true
+    }
+  },
+  "generated_utc": "2026-12-27T05:32:45.515Z",
+  "note": "best-effort jsdom playthrough; NOT part of the objective check.json score"
+}
