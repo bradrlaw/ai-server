@@ -1146,7 +1146,7 @@ Install/update: `sudo /srv/ai/scripts/install-llama-swap-service.sh`.
 | `coding` | Qwen3.8-27B **Q6_K + MTP**         | idx1        | 163840 | ~30.7 GB (q8_0 KV, MTP self-spec) |
 | `chat`   | Qwen4-35B-A3B **UD-Q4_K_XL + MTP** (Q8_0 engram in host RAM) | idx2 | 196608 | ~30.8 GB (q8_0 KV, MTP self-spec), effort low; alias `qwen4` |
 | `big`    | Qwen3.8-27B **UD-Q8_K_XL + MTP** (split) | idx1+idx2   | 262144 | ~51 GB (23+28), f16 KV, ttl 300s |
-| `small`   | **Qwen4-35B-A3B** UD-Q4_K_XL, routed experts in host RAM (`--cpu-moe`) | idx0 (Titan X) + RAM | 131072 | ~6.9 GB VRAM, always-on, `--reasoning-budget 0` (thinking off), no MTP (crashes on Maxwell). ~25 t/s decode, ~240 t/s prefill; shares `chat`'s weight files. Was Gemma-4-12B dense (32k) until 2026-12-14 (ADR-0046) |
+| `small`   | **Qwen4-35B-A3B** UD-Q4_K_XL, routed experts in host RAM (`--cpu-moe`) | idx0 (Titan X) + RAM | 131072 | ~6.9 GB VRAM, always-on, `--reasoning-budget 0` (thinking off), no MTP. ~25 t/s decode, ~240 t/s prefill; shares `chat`'s weight files. Was Gemma-4-12B dense (32k) until 2026-12-14 (ADR-0046) |
 | `chat-uncensored` | Qwen4-35B-A3B **Heretic v3 UD-Q4_K_XL + MTP** (shard 2 + engram + mmproj shared with `chat`) | idx1 | 196608 | ~30.8 GB, same flags as `chat`; evicts `coding` (set `qw`). Replaced the Qwen3.6 heretic Q6 `chat-uncensored-q6` 2026-12-14 (ADR-0047) |
 
 The Gemma comparison slots `gemma-31b` (Gemma-4-31B) and `gemma-26b` (Gemma-4-26B-A4B MoE)
@@ -1181,7 +1181,7 @@ P100 died (2026-07-27) idx0 is the 12 GB Titan X stopgap. `small` was the dense 
 2026-12-14 and is now Qwen4-35B-A3B with its routed experts in host RAM (ADR-0046): ~6.9 GB at
 128k, 9.1 GB with heavy-coding's 2 × 128k slots. `small` answers immediately (thinking off via
 `--reasoning-budget 0`, which also ignores a per-request `reasoning_effort`). `small-uncensored` has the same
-layout with the Heretic v3 weights since 2026-12-26 (ADR-0059).
+layout with the Heretic v3 weights since 2026-12-26, plus MTP since 2026-12-27 (ADR-0059).
 
 **Gemma-4 note:** Gemma-4 is a **hybrid reasoning** model (thoughts land in `reasoning_content`).
 `small` sets `--reasoning-budget 0` to skip thinking for snappy chat. The Gemma slots use QAT UD-Q4_K_XL (unsloth) — 4-bit quality
