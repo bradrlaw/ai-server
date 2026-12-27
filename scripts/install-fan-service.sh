@@ -113,6 +113,13 @@ else:
     sd, wn = pr.get("thermal_shutdown_c", 88), pr.get("thermal_warn_c", 85)
     if _int(sd, 0, 100) and _int(wn, 0, 100) and 0 < sd < 75:
         print(f"  ERROR: protect.thermal_shutdown_c={sd} is below normal V100 load temps (use 0 or >= 75)."); bad = True
+    up = pr.get("ups", {})
+    if not isinstance(up, dict):
+        print("  ERROR: protect.ups must be an object."); bad = True
+    else:
+        for k, lo, hi in (("load_warn_pct", 0, 100), ("poll_sec", 1, 300), ("lost_sec", 10, 3600)):
+            if k in up and not _int(up[k], lo, hi):
+                print(f"  ERROR: protect.ups.{k}={up[k]!r}: want an integer {lo}-{hi}."); bad = True
     nf = pr.get("notify") or {}
     tf = nf.get("topic_file") if isinstance(nf, dict) else None
     if not tf:
