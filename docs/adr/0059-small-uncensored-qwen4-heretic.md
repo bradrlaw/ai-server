@@ -48,8 +48,11 @@
 - **The link mattered for prefill (about 30% faster at x8), not for decode.**
 - **Decode is not slower than in ADR-0046.** It falls as the context fills: `small` writes 22.3 t/s after a short prompt
   (ADR-0046: 22.5–23.3) and 19.1 t/s after 14k tokens.
-- **Prefill is still about 11% below ADR-0046** at a similar length: 207–208 t/s on 14.2k tokens, against 233–235 t/s on
-  14.1k. The cause is unknown; the prompt text differs.
+- **Prefill matches ADR-0046 too, on the same text.** ADR-0046's repetitive filler prompt (14.5k tokens) reads at 228 t/s,
+  against 233–235 t/s then. Ordinary text of that length reads slower (207–208 t/s).
+- **A 250 W cap on the Titan X changes nothing** (201–204 t/s prefill, 18 t/s decode on the 18k prompt). At the 250 W cap the
+  card averages only about 175 W in prefill and 153 W in decode, so the usual 200 W cap is not the limit. ADR-0046 was also
+  measured at 200 W.
 
 ## Consequences
 - Faster prefill and a modest decode gain; four times the context, much less VRAM, and it handles Copilot CLI's full prompt.
