@@ -87,7 +87,7 @@ Power caps (ADR-0009): V100 idx1 175W, idx2 225W (dual-fan shroud, 2026-10-19), 
 
 **idx0 is a stopgap.** The Tesla P100-16GB died on 2026-07-27 (HBM2 ECC failure,
 [ADR-0017](adr/0017-p100-hbm-ecc-death-titan-x-stopgap.md)). A spare 12 GB GTX Titan X (Maxwell,
-sm_52) replaced it. It can't run the llama.cpp MTP `draft-mtp` path. Since 2026-12-14 `small` is
+sm_52) replaced it. `small` runs without MTP; `small-uncensored` uses it ([ADR-0059](adr/0059-small-uncensored-qwen4-heretic.md)). Since 2026-12-14 `small` is
 Qwen4-35B-A3B (`--reasoning-budget 0`) with all routed experts in host RAM (`--cpu-moe`,
 [ADR-0046](adr/0046-small-qwen4-experts-in-ram.md)): ~25 t/s, ~240 t/s prefill, 128k ctx. Until
 then it was the dense Gemma-4-12B QAT at 32k. That leaves **no room for the aux mix below**.

@@ -52,7 +52,7 @@ overrides:
     parallel: 2
     ctx_size: 262144  # 262144 / 2 = 128k/slot, same window as daily (Qwen4 with experts in RAM: 9.1 GB)
     concurrencyLimit: 8
-    spec: none   # no-op: `small` has no MTP draft on the Maxwell Titan X; keeps the pool draft-free if it ever gets one
+    spec: none   # no-op: `small` has no MTP draft; keeps the pool draft-free if it ever gets one
 # Warm all three so the whole agent worker set is ready immediately.
 preload:
   - coding

@@ -187,13 +187,14 @@ models:
   # server-side switch that works with Qwen4's template (--reasoning-effort none/off give
   # HTTP 500 on plain requests). It also ignores per-request reasoning_effort; use `chat`
   # or `qwen4-high` for thinking.
-  # NO MTP: the draft-mtp path crashes on the Maxwell Titan X (CUDA illegal memory access).
+  # NO MTP yet: it crashed on the Titan X in July (Gemma, older build), but works with Qwen4 on
+  # b13237: `small-uncensored` uses it since 2026-12-27 (ADR-0059 addendum). Not tried with P=2.
   # On a 16 GB+ card at idx0, try --n-cpu-moe N (fewer layers in RAM) and the MTP draft.
   # Rollback to the previous `small` (Gemma-4-12B dense, 32k; weights kept in
   # models/gemma-4-12b): its block is in `git show e09ef69:config/llama-swap.base.yaml`.
   "small":
     name: "Qwen4-35B-A3B (experts in RAM) — fast non-thinking chat on the Titan X"
-    description: "Qwen4-35B-A3B MoE on the idx0 Titan X with routed experts in host RAM; thinking off, vision, 128k ctx. ~25 t/s decode, ~240 t/s prefill. MTP disabled (crashes on Maxwell)."
+    description: "Qwen4-35B-A3B MoE on the idx0 Titan X with routed experts in host RAM; thinking off, vision, 128k ctx. ~25 t/s decode, ~240 t/s prefill. No MTP."
     env:
       - "CUDA_DEVICE_ORDER=PCI_BUS_ID"
       - "CUDA_VISIBLE_DEVICES=0"
@@ -218,15 +219,18 @@ models:
   # --- small-uncensored: Qwen4-35B-A3B Heretic v3 on the Titan X (idx0), experts in RAM -
   # 2026-12-26 (ADR-0059): replaces Gemma-4-12B QAT Uncensored (32k ctx). Same layout
   # and flags as `small`, with the weights `chat-uncensored` uses (see ADR-0047), so the
-  # notes on `small` apply here too. Thinking off (--reasoning-budget 0), no MTP (crashes
-  # on Maxwell). Shares idx0 with `small`: the matrix slot is `(f | fu)`, so requesting
+  # notes on `small` apply here too. Thinking off (--reasoning-budget 0).
+  # MTP since 2026-12-27 (ADR-0059 addendum): code/JSON +35-45%, long context +45-90%, prose about
+  # the same. Keep the small draft batch and q8_0 draft KV: with the defaults the draft takes
+  # ~1 GB more and the trailer's voice step (ChatterBox, ~4.3 GB here) runs out of memory.
+  # Shares idx0 with `small`: the matrix slot is `(f | fu)`, so requesting
   # one evicts the other.
   # ttl (1 h) unloads it so `small` reclaims the card; the server-status keeper
   # re-warms `small` once idx0 is empty. Not shorter: an unload drops the prompt cache.
   # Rollback: the Gemma files stay in models/gemma-4-12b-uncensored (block in git history).
   "small-uncensored":
     name: "Qwen4-35B-A3B Uncensored (Heretic v3, experts in RAM) — chat on the Titan X"
-    description: "Uncensored Qwen4-35B-A3B MoE on the idx0 Titan X with routed experts in host RAM; thinking off, vision, 128k ctx. Shares idx0 with small (mutually exclusive). MTP disabled (crashes on Maxwell)."
+    description: "Uncensored Qwen4-35B-A3B MoE on the idx0 Titan X with routed experts in host RAM; thinking off, vision, 128k ctx. Shares idx0 with small (mutually exclusive). MTP self-spec decode."
     ttl: 3600
     env:
       - "CUDA_DEVICE_ORDER=PCI_BUS_ID"
@@ -246,6 +250,9 @@ models:
       --cache-type-v q8_0
       --parallel 1
       --batch-size 2048 --ubatch-size 2048
+      --spec-type draft-mtp --spec-draft-n-max 2
+      --spec-draft-p-min 0.6 --spec-draft-n-ubatch 128
+      --spec-draft-type-k q8_0 --spec-draft-type-v q8_0
       --reasoning-budget 0
       ${common}
 

@@ -28,7 +28,8 @@
   - Qwen4's template rejects `--reasoning-effort none` and `off` for plain requests (HTTP 500).
   - The budget works for every request shape tested, including Open WebUI's `enable_thinking: false` tasks.
   - Side effect: a per-request `reasoning_effort` is ignored. Use `chat` or `qwen4-high` for thinking.
-- **No MTP:** the `draft-mtp` path crashes on the Maxwell card.
+- **No MTP:** the `draft-mtp` path crashed on the Maxwell card with Gemma. It works with Qwen4 (tested 2026-12-27 on
+  `small-uncensored`, [ADR-0059](0059-small-uncensored-qwen4-heretic.md) addendum); `small` does not use it yet.
 - `small-uncensored` stays Gemma-4-12B uncensored at 32k. It is still mutually exclusive with `small` on idx0.
 
 ## Results (b13237, 2026-12-14)

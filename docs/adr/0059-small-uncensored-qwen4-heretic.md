@@ -17,7 +17,7 @@
 
 ## Decision
 - `small-uncensored` serves the Heretic v3 UD-Q4_K_XL file with exactly the flags of `small`: `--cpu-moe`, 128k ctx,
-  q8_0 KV, vision, thinking off, no MTP. It keeps its 1 h ttl.
+  q8_0 KV, vision, thinking off, no MTP (added on 2026-12-27, see the addendum). It keeps its 1 h ttl.
 - It still shares idx0 with `small`; only one of them is loaded at a time.
 
 ## Results (b13237, idx0, 2026-12-26)
@@ -61,3 +61,39 @@
 - **Rollback:** the Gemma files stay in `models/gemma-4-12b-uncensored/`. Restore the block from
   `git show 7b0beef:config/llama-swap.base.yaml` and the budget in `scripts/copilot-byok.sh`, then run
   `llama-swap-mode.py set daily`.
+
+## Addendum 2026-12-27: MTP on the Titan X
+- [ADR-0017](0017-p100-hbm-ecc-death-titan-x-stopgap.md) removed MTP from idx0 in July because it crashed on the Maxwell
+  card. That was Gemma-4 with a separate draft model on an older llama.cpp. Qwen4 has its MTP head in the main file.
+- **It works with Qwen4 on b13237.** No crash in about 90 minutes of testing: 18k and 103-111k-token contexts, stories of
+  3,000-4,000 tokens, 12/12 tool calls, images and 8 replies cancelled midway. Similar crashes are reported upstream
+  (llama.cpp #33673), so this is not proof that it never happens.
+- **`small-uncensored` now uses it:** draft 2, minimum confidence 0.6, draft batch 128, q8_0 draft KV.
+
+| t/s | No MTP | MTP, chosen flags |
+|---|---|---|
+| Decode, code | 23.3 | 31.4 |
+| Decode, JSON list | 23.3 | 33.7 |
+| Decode, short story | 23.2 | 22.0 |
+| Decode, summary of an 18.5k-token prompt | 17.6 | 25.3 |
+| Prefill, that prompt | 195 | 167 |
+
+- **At 103k tokens of context** decode was 14.7-15.2 t/s against 7.9-8.4, and prefill 119.5 against 128. This used the
+  default draft batch and draft KV. It was not repeated with the chosen flags.
+- **Tradeoff:** a first read is about 15% slower. At 18.5k tokens MTP wins once the reply has about 1 token per 20 new prompt
+  tokens. Cached text is not read again, so agent sessions gain. A large new file with a short answer loses a little.
+- **Why the small draft settings:** the trailer's voice step (ChatterBox, [ADR-0058](0058-h3-multishot-trailer-pipeline.md))
+  shares the card.
+
+| Setup | Voice step | VRAM free at the peak | Prefill, 18.5k tokens |
+|---|---|---|---|
+| No MTP | OK | 1171 MiB | 195 t/s |
+| MTP, default draft batch and KV | **out of memory** | - | 187 t/s |
+| MTP, draft batch 512 | OK | 372 MiB | 181 t/s |
+| **MTP, draft batch 128, q8_0 draft KV (chosen)** | OK | 310 MiB, with a longer (9.9 s) line | 167 t/s |
+| MTP, draft batch 512, main batch 1024 | OK | 830 MiB, with the longer line | 133 t/s |
+
+- The longer line costs about 160 MiB, so draft batch 512 would have about 210 MiB left with it.
+- **If the voice step runs out of memory:** use the last row (`--spec-draft-n-ubatch 512 --ubatch-size 1024`).
+- `small` stays without MTP for now. The P=2 pools of the heavy-coding and agentic modes were not tested with it.
+- **Data:** `docs/data/mtp-titan-x-20261227/`.

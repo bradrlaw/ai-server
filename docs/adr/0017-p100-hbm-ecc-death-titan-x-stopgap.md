@@ -82,7 +82,8 @@ and re-seating every power connector changed nothing. The card is not recoverabl
    crash only appears on a real completion request, not at model load / health
    check, which is why the initial `llama-bench` smoke test (no draft) missed it
    and the symptom was "GPU activity in Open WebUI but no output". Without the
-   draft the models serve correctly (just slower decode).
+   draft the models serve correctly (just slower decode). *Update 2026-12-27: MTP works on this card with
+   Qwen4 on b13237, see the [ADR-0059](0059-small-uncensored-qwen4-heretic.md) addendum.*
 5. **Adapt gpu-fan-control** for the Titan X: it cools itself with its own
    built-in fan (readable via `nvidia-smi fan.speed`, unlike the passive
    P100/V100 which report `N/A`) and does **not** use the chassis PUMP_FAN. So the
