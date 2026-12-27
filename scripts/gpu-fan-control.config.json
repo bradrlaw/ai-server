@@ -10,64 +10,43 @@
     "1": 200,
     "2": 225
   },
-  "_power_limits_note": "Per-GPU sustained power cap in watts, applied at daemon startup with persistence mode (nvidia-smi -pm 1 -pl W) AND re-reconciled every power_recheck_sec. Chosen from power-cap-sweep.sh 2026-07-01. V100 GPU1(idx1)=175W: at stock 250W the HBM2 pegs 85C and soft-throttles; 175W holds ~83-84C at ~91% decode throughput (200W still hit 85C) with the single-blower cooler. idx0=200W: GTX Titan X stopgap (board default 250W, range 150-275W). A 250W sustained-load test 2026-07-27 showed the card's own blower keeps up fine (held 83C, fan only ~50%, NO hard throttle), BUT Maxwell GPU Boost 2.0 has an 83C temp target and self-trims boost clocks to hold it, so steady state converges to ~200W / ~1126MHz whether the cap is 200W or 250W -- 250W only buys a ~4s opening burst. So we keep the 200W longevity/noise trim (thermally & perf identical at steady state, slightly cooler bursts). RAISED idx2 (V100 GPU2) to 225W 2026-10-19: after the 2026-10-17 dual-40mm-fan shroud rework, 175/225/250W soak + llama-bench + ComfyUI (Krea2 Turbo, MiniMax H3) tests all confirmed idx2 holds 225W sustained with peak HBM <=78-80C (well under the 85C soft-throttle line) for a consistent ~10-18% real-workload speedup -- see ADR-0009 addenda. idx1 STAYS AT 175W: it only has the single blower cooler (no dual-fan shroud), so the 225W headroom finding does NOT apply there -- raise idx1 only after its cooler is upgraded to match idx2's shroud, then re-run the same soak/perf tests before changing this value. Board limits: V100 100-250W, P100 125-250W, Titan X 150-275W. Failure to apply a cap is non-fatal -- the fan daemon keeps running.",
+  "_power_limits_note": "Per-GPU sustained power cap in watts, applied at daemon startup with persistence mode (nvidia-smi -pm 1 -pl W) AND re-reconciled every power_recheck_sec. Normal V100 caps: idx1=200W, idx2=225W, both with a Delta BFB1012EH blower since 2026-12-24. Soak that day at a 250W cap, fans 100%: idx1 averaged 202W, HBM peaked at 86C and it was thermally slowed 51% of the time; idx2 averaged 225W, HBM peaked at 81C with no slowdown. History: ADR-0009. idx0=200W: GTX Titan X stopgap (board default 250W, range 150-275W). A 250W sustained-load test 2026-07-27 showed the card's own blower keeps up fine (held 83C, fan only ~50%, NO hard throttle), BUT Maxwell GPU Boost 2.0 has an 83C temp target and self-trims boost clocks to hold it, so steady state converges to ~200W / ~1126MHz whether the cap is 200W or 250W -- 250W only buys a ~4s opening burst. So we keep the 200W longevity/noise trim (thermally & perf identical at steady state, slightly cooler bursts). Board limits: V100 100-250W, P100 125-250W, Titan X 150-275W. Failure to apply a cap is non-fatal -- the fan daemon keeps running.",
   "zones": [
     {
-      "name": "V100 idx2 dual-fan shroud, fan A",
-      "_zone_note": "2026-10-17: renamed from \"GPU1 (bus03)\" -- the bus-id/slot-based gpu assignment was wrong. Direct causal test (owner unplugged the blower's power under load; idx1, not idx2, heated up while these fans spun up uselessly) proved this shroud is physically on idx2, not idx1. gpus corrected to [2].",
-      "gpus": [
-        2
-      ],
-      "hwmon_name": "nct6792",
-      "pwm": "pwm5",
-      "min_duty": 35,
-      "hysteresis_c": 3,
-      "curve": [
-        [
-          39,
-          35
-        ],
-        [
-          70,
-          100
-        ]
-      ]
-    },
-    {
-      "name": "V100 idx2 dual-fan shroud, fan B",
-      "_zone_note": "2026-10-17: moved here from V100 GPU2 (original bus-id guess); the two-fan shroud sits on idx2 (corrected -- see fan A's note), both 15k fans driven from the same curve/temp so they always move together.",
-      "gpus": [
-        2
-      ],
-      "hwmon_name": "nct6792",
-      "pwm": "pwm4",
-      "min_duty": 35,
-      "hysteresis_c": 3,
-      "curve": [
-        [
-          39,
-          35
-        ],
-        [
-          70,
-          100
-        ]
-      ]
-    },
-    {
       "name": "V100 idx1 blower",
-      "_zone_note": "FIXED 2026-10-17 (reboot to move the blower from OPTFAN1 to SYSFAN1): confirmed by a second blind randomized full-channel sweep -- pwm3 (SYSFAN1) now drives the blower (\"pwm3 is the blower fan for sure\"), pwm1 (now-empty OPTFAN1) shows nothing. SYSFAN1/pwm3 IS controllable from Linux (OPTFAN1 was not). Note: pwm3's earlier \"zero response\" result (pre-move, logged as testing OPTFAN2/the 210mm fan) was a mislabeling -- SYSFAN1 was simply unoccupied at the time, so it read \"nothing\" regardless of controllability; it was never actually OPTFAN2. IMPORTANT MIN-DUTY FINDING: at the sweep test's ~39% floor duty, fan3_input read 0 and idx1 idled hot (57-58C core/idle, no vibration felt) -- looked like a repeat of the OPTFAN1 dead-end, but forcing 100% immediately dropped idx1 to 42C and fan3_input jumped to 4838 rpm, proving the tach/fan are fine and this is a MIN-DUTY-TO-START issue, not a non-controllable header. BIOS Hardware Monitor explicitly warns <40% duty on this header may cause issues (owner recalled this from BIOS), matching the behavior exactly: this is a real 4-wire PWM fan (tach works) that stalls/won't start below its documented floor. min_duty raised to 45 (board warns below 40%, +5 margin) -- retune after watching the Fan column for a few days; if fan3_input ever reads near 0 while duty >=45%, the stall alarm (default stall_rpm 300) will catch it and hold 100% until it recovers.",
+      "_zone_note": "REWIRED 2026-12-24 (owner): idx2's two 40mm 15k fans replaced by a second Delta BFB1012EH blower (same as idx1). Owner wiring: idx1 blower -> SYSFAN2, idx2 blower -> SYSFAN3 (both 3-pin voltage headers); SYSFAN1 (pwm3) now empty. Post-reboot tach showed both blowers on fan4/fan5 (4.6k rpm at 100%), fan3 0. pwm4=SYSFAN2/idx1 and pwm5=SYSFAN3/idx2, confirmed under load 2026-12-24 (loading idx1 sped up only the pwm4 blower, and idx1 stayed cool). Blowers stall below ~40% voltage duty -> min 45%.",
       "gpus": [
         1
       ],
       "hwmon_name": "nct6792",
-      "pwm": "pwm3",
+      "pwm": "pwm4",
       "min_duty": 45,
       "hysteresis_c": 3,
       "curve": [
         [
           39,
           45
+        ],
+        [
+          70,
+          100
+        ]
+      ]
+    },
+    {
+      "name": "V100 idx2 blower",
+      "_zone_note": "REWIRED 2026-12-24 (owner): idx2's two 40mm 15k fans replaced by a second Delta BFB1012EH blower (same as idx1). Owner wiring: idx1 blower -> SYSFAN2, idx2 blower -> SYSFAN3 (both 3-pin voltage headers); SYSFAN1 (pwm3) now empty. Post-reboot tach showed both blowers on fan4/fan5 (4.6k rpm at 100%), fan3 0. pwm4=SYSFAN2/idx1 and pwm5=SYSFAN3/idx2, confirmed under load 2026-12-24 (loading idx1 sped up only the pwm4 blower, and idx1 stayed cool). Blowers stall below ~40% voltage duty -> min 45%. Floor sweep 2026-12-24 (idle, 25 s per step): pwm4 blower 45%=2500 rpm, 50%=2727; pwm5 blower 50%=2673 rpm but 45%=0 (sharp cutoff). idx2 min_duty 55% (one step above its floor), idx1 stays 45%.",
+      "gpus": [
+        2
+      ],
+      "hwmon_name": "nct6792",
+      "pwm": "pwm5",
+      "min_duty": 55,
+      "hysteresis_c": 3,
+      "curve": [
+        [
+          39,
+          55
         ],
         [
           70,
