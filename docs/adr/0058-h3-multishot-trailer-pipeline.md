@@ -80,6 +80,10 @@ similarity is WavLM-sv cosine against the real voice:
 - **Agent use:** a personal Copilot CLI skill (`~/.copilot/skills/h3-trailer/SKILL.md`) drives the
   steps. It is not tracked.
 
+**Start frame (2026-12-28):** `start_frame` pins a picture as frame 0 with the core node `MiniMaxH3AddGuide`, next to the
+character references. Prompts alone didn't hold the height difference between two people. The picture is a condition, not a
+lock: one test gave 30 dB PSNR on frame 0. It is refused on a `continues` shot, whose start is already held.
+
 ## Consequences
 - Positive: the voice stays the same across shots, and the scripted words are said as written. Shots
   are independent, so one can be re-rolled without touching the rest. Everything runs on our cards.

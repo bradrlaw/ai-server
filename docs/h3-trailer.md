@@ -177,6 +177,7 @@ Paths are relative to the plan file.
 - `id`: unique, `[A-Za-z0-9_-]`.
 - `type`: `shot` (default) or `title`. Titles take `text` (`\n` for more lines), an optional smaller `sub`, and `seconds`.
 - `continues`: `true` makes this shot pick up where the previous one ends ([Longer takes](#longer-takes)).
+- `start_frame`: a picture the shot opens on ([Start frame](#start-frame)). Not together with `continues`.
 - `voiceover`: `true` when the line is heard but nobody on screen says it. The `speaker` is then not added to
   `characters`, so the shot can show a place, or the character doing something else.
 - `end`: `{"fade": 1.5, "text": "COMING SOON", "hold": 3}`. The shot fades to black while the text comes up, and the text
@@ -223,6 +224,26 @@ One H3 clip is at most ~10 s. For a longer unbroken shot, give the next one `"co
 - **Re-rolling** a shot makes the shots after it in the same take outdated. `status` says so, and `shots` renders them again.
 - **Not possible** after a title card, or with `sound: native`.
 - Tested with two and three clips (10.8 s). Longer chains may drift in colour or likeness.
+
+## Start frame
+
+`"start_frame": "refs/kitchen.png"` makes a picture the first frame of the shot. Use it for what the prompt doesn't get
+right: how tall two people are next to each other, who stands where, the room.
+
+```json
+{"id": "s04", "start_frame": "refs/kitchen.png", "characters": ["man", "woman"], "speaker": "man",
+ "scene": "The man and the woman stand facing each other in the kitchen, static shot", "line": "We should paint that wall."},
+{"id": "s05", "continues": true, "speaker": "man", "line": "Maybe this weekend."}
+```
+
+- **The picture is really in the video**, so it needs the right room, clothes, light and faces. The characters' `refs` are
+  still used as well.
+- **Same shape as the video** (16:9: 1344x768). Anything else is cropped to the middle; `init` says how much is lost.
+- **On the first shot of a take only.** The shots that continue it carry its framing and heights on.
+- **`scene` has to fit the picture:** describe what happens from there on, not another place or framing.
+- **Changed the picture?** Render the shot again with `--redo`. `status` doesn't notice.
+- **Faces:** in a full-length picture they are small, and lip movement hardly shows. Go closer for lines.
+- Tested on one pair of characters: first frame 30 dB PSNR against the picture, heights unchanged over two chained shots.
 
 ## Upscale
 

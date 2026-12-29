@@ -96,6 +96,12 @@ def load_plan(path):
             s.setdefault('scene', prev['scene'])
             s.setdefault('characters', list(prev['characters']))
             s['prev'], prev['next'] = prev['id'], s['id']
+        if s.get('start_frame'):
+            if s.get('continues'):
+                sys.exit(f"shot {s['id']}: start_frame goes on the first shot of a take; this one already starts from {s['prev']}")
+            s['start_frame'] = abspath(base, s['start_frame'])
+            if not os.path.isfile(s['start_frame']):
+                sys.exit(f"shot {s['id']}: missing file {s['start_frame']}")
         prev = s
         s.setdefault('characters', [s['speaker']] if s.get('speaker') and not s.get('voiceover') else [])
         for cid in s['characters']:
@@ -180,6 +186,10 @@ def ref_names(p, cid):
     return [f'{cid}_{i + 1}{os.path.splitext(r)[1].lower()}' for i, r in enumerate(p['characters'][cid]['refs'])]
 
 
+def start_name(s):
+    return f"start_{s['id']}{os.path.splitext(s['start_frame'])[1].lower()}"
+
+
 def takes(d, sid):
     return sorted(glob.glob(f"{d['output']}/{sid}_*_.mp4"))
 
@@ -259,11 +269,25 @@ def outdated(p, d, s):
 
 # ---------------------------------------------------------------- init / tts
 
+def image_size(f):
+    from PIL import Image, ImageOps
+    with Image.open(f) as im:
+        return ImageOps.exif_transpose(im).size
+
+
 def cmd_init(p, a):
     d = dirs(p)
     for cid in p['characters']:
         for src, name in zip(p['characters'][cid]['refs'], ref_names(p, cid)):
             shutil.copyfile(src, f"{d['input']}/{name}")
+    w, h = (float(x) for x in p['aspect'].split()[0].split(':'))
+    for s in p['shots']:
+        if s.get('start_frame'):
+            iw, ih = image_size(s['start_frame'])
+            lost = 1 - min(iw / ih, w / h) / max(iw / ih, w / h)
+            if lost > 0.03:
+                print(f"{s['id']}: start_frame is {iw}x{ih}, not {w:g}:{h:g}: {lost:.0%} of it is cropped off at the "
+                      f"{'sides' if iw / ih > w / h else 'top and bottom'}")
     json.dump({k: v for k, v in p.items()}, open(f"{d['work']}/plan.resolved.json", 'w'), indent=1)
     cmd_status(p, a)
 
@@ -434,6 +458,12 @@ def graph(p, s, d, foley=False):
             g[f'ref{n}'] = {'class_type': 'LoadImage', 'inputs': {'image': f"{d['rel']}/{name}"}}
             g['r2v']['inputs'][f'ref_images.ref_image_{n}'] = [f'ref{n}', 0]
             n += 1
+    if s.get('start_frame'):  # frame 0 is this picture; `upscale` works from the take and doesn't need it
+        shutil.copyfile(s['start_frame'], f"{d['input']}/{start_name(s)}")
+        g['first'] = {'class_type': 'LoadImage', 'inputs': {'image': f"{d['rel']}/{start_name(s)}"}}
+        g['start'] = {'class_type': 'MiniMaxH3AddGuide', 'inputs': {
+            'positive': ['r2v', 0], 'latent': ['r2v', 1], 'vae': ['vvae', 0], 'image': ['first', 0], 'frame_idx': 0}}
+        g['guider']['inputs']['conditioning'] = ['start', 0]
 
     if s['sound'] == 'lock':
         track = lock_track(s)
@@ -539,7 +569,7 @@ def render_on(p, s, d, inst):
         return render(p, g)
     q = dict(p, instance=inst)
     o = dirs(q)
-    names = [lock_track(s)] if s['sound'] == 'lock' else []
+    names = ([lock_track(s)] if s['sound'] == 'lock' else []) + ([start_name(s)] if s.get('start_frame') else [])
     for f in names + [n for cid in s['characters'] for n in ref_names(p, cid)]:
         shutil.copyfile(f"{d['input']}/{f}", f"{o['input']}/{f}")
     os.makedirs(f"{o['output']}/latents", exist_ok=True)
