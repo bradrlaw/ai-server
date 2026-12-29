@@ -76,6 +76,8 @@ To fix heights, positions or the room, make a picture (for example in Krea) and 
 Give it the same shape as the video. It becomes the first frame as it is, so room, clothes and faces must be right.
 It can't be combined with chaining on the same shot: put it on the first shot of the chain.
 
+The krea-start-frame skill writes the prompts from your script and makes such pictures: see [krea-start-frames.md](krea-start-frames.md).
+
 ## Length
 
 - **One shot:** about 10 s at most. Unbroken takes are tested up to three clips (10.8 s); longer ones may drift.
