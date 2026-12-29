@@ -432,6 +432,10 @@ def graph(p, s, d, foley=False):
             'filename_prefix': f"{d['rel']}/{s['id']}", 'format': 'auto', 'codec': 'auto', 'video': ['vid', 0]}},
     }
     model = 'turbo'
+    if p.get('lora'):  # plan-level LoRAs (e.g. a general style LoRA) stack on the turbo LoRA first
+        g['lora_plan'] = {'class_type': 'LoraLoaderModelOnly', 'inputs': {
+            'lora_name': p['lora'], 'strength_model': float(p.get('lora_strength', 1.0)), 'model': [model, 0]}}
+        model = 'lora_plan'
     for cid in s['characters']:  # character LoRAs stack on the turbo LoRA
         c = p['characters'][cid]
         if c.get('lora'):

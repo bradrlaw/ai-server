@@ -144,6 +144,7 @@ Paths are relative to the plan file.
 | `instance` | `open` | `open` (:8188) or `secure` (:8189, uses the login token) |
 | `aspect` | `16:9 (Widescreen)` | `ResolutionSelector` label |
 | `megapixels` | `0.4` | 0.4 MP takes ~400 s per 6 s shot at 8 steps on a V100 |
+| `lora`, `lora_strength` | none, `1.0` | A LoRA for every shot, a path under `comfyui/models/loras/`. Character LoRAs are added on top |
 | `turbo` | `8step` | `8step` (euler/beta, shift 12/3; follows the words better) or `4step` (res_multistep, ~40% faster) |
 | `lead` / `tail` | `0.25` / `0.5` | Seconds of silence before and after each line |
 | `shot_seconds` | `3.0` | Length of shots without a line |
@@ -165,7 +166,8 @@ Paths are relative to the plan file.
   group of lines, not a compressor, so the music doesn't pump.
 
 **Character fields:**
-- `who`: how the prompt names them ("the man", "the young woman").
+- `who`: how the prompt names them ("the man", "the young woman"). It completes "<Subject 1> is …". For a LoRA with a
+  trigger word: `"TRIGGER, the man"`.
 - `description`: wardrobe and look. Repeat it to keep outfits consistent.
 - `refs`: 1–6 photos. Varied angles, face clearly visible. Crop them to head and shoulders: logos on clothes and
   striking backgrounds in the photos turn up in the shots.
