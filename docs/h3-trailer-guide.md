@@ -67,6 +67,15 @@ runs of up to three. A chain can't change the camera angle. To break it, say "ha
 this a montage, no chaining". When a new shot is chained to a finished one, footsteps and other effects are made again
 over the whole take, so listen to them again. Starting from a video made elsewhere is not supported.
 
+## Start from a picture
+
+To fix heights, positions or the room, make a picture (for example in Krea) and use it as the first frame:
+
+> Use /srv/ai/var/h3-trailer/plans/[name]/refs/kitchen.png as the start_frame of s04, and chain s05 and s06 to it.
+
+Give it the same shape as the video. It becomes the first frame as it is, so room, clothes and faces must be right.
+It can't be combined with chaining on the same shot: put it on the first shot of the chain.
+
 ## Length
 
 - **One shot:** about 10 s at most. Unbroken takes are tested up to three clips (10.8 s); longer ones may drift.
