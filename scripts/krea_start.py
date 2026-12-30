@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Make starting pictures for scenes with Krea 2 Identity Edit, from a small jobs file.
+"""Make starting pictures for scenes with Krea 2 (text to image, or Identity Edit from photos), from a small jobs file.
 
   PY=/srv/ai/venvs/comfyui-048/bin/python
   $PY scripts/krea_start.py show  jobs.json                          # check files and LoRAs, print every prompt; no GPU
@@ -8,8 +8,9 @@
   $PY scripts/krea_start.py pick  jobs.json s04_new 2 [--to refs/start_s04.png]   # copy picture 2 next to the plan
   $PY scripts/krea_start.py loras [text]                             # LoRAs that fit Krea 2
 
-Job kinds: `new` (one person, the prompt describes the scene), `insert` (scene picture, then person), `pair` (person A,
-then person B), `plate` (no picture: an empty scene from text). See docs/krea-start-frames.md for the file format.
+Job kinds: `text` (text to image: the person comes from a character LoRA), `new` (one person's photo, the prompt describes
+the scene), `insert` (scene picture, then person), `pair` (person A, then person B), `plate` (an empty scene from text).
+See docs/krea-start-frames.md for the file format.
 """
 import argparse, functools, glob, json, math, os, re, shutil, struct, sys, time, urllib.error, zlib
 
@@ -17,12 +18,15 @@ import h3_trailer as h3
 
 ROOT = h3.ROOT
 LORAS = f'{ROOT}/comfyui/models/loras'
-KINDS = {'new': 1, 'insert': 2, 'pair': 2, 'plate': 0}
+KINDS = {'text': 0, 'new': 1, 'insert': 2, 'pair': 2, 'plate': 0}
 # The owner's krea2_identity_edit workflow. `boost` pulls harder toward the person, `scene_boost` toward the scene picture.
 DEFAULTS = {'instance': 'open', 'aspect': '16:9', 'megapixels': 1.0, 'batch': 4, 'loras': [], 'steps': 10, 'boost': 4.0,
-            'scene_boost': 1.0, 'grounding_px': 768, 'ref_max_px': 768, 'identity_strength': 1.0,
+            'scene_boost': 1.0, 'scheduler': 'simple', 'grounding_px': 768, 'ref_max_px': 768, 'identity_strength': 1.0,
             'identity_lora': 'krea/krea2_identity_edit_v1_2.safetensors', 'model': 'krea2/krea2_turbo_bf16.safetensors'}
-PER_JOB = ('aspect', 'megapixels', 'batch', 'steps', 'boost', 'scene_boost', 'grounding_px', 'ref_max_px',
+# Where a kind needs something else. text: the owner's Krea-2-Turbo-T2I-LoRA workflow. insert: at 768 the room is redrawn with
+# another framing; at full size it stays put
+KIND_DEFAULTS = {'text': {'steps': 12, 'scheduler': 'beta'}, 'insert': {'ref_max_px': 0}}
+PER_JOB = ('aspect', 'megapixels', 'batch', 'steps', 'scheduler', 'boost', 'scene_boost', 'grounding_px', 'ref_max_px',
            'identity_strength', 'identity_lora')
 
 
@@ -92,6 +96,7 @@ def size(aspect, mp):
 def load(path, a):
     p = json.load(open(path))
     p['base'] = os.path.dirname(os.path.abspath(path))
+    given = set(p)  # set at the top of the file: wins over what a kind needs
     for k, v in DEFAULTS.items():
         p.setdefault(k, v)
     if not re.fullmatch(r'[A-Za-z0-9_-]+', p.get('name', '')):
@@ -107,8 +112,9 @@ def load(path, a):
         if not re.fullmatch(r'[A-Za-z0-9_-]+', jid) or jid in seen:
             sys.exit(f'job id "{jid}" is missing, used twice, or has characters other than letters, digits, _ and -')
         seen.add(jid)
-        if j.get('kind') == 'insert':  # at 768 the room is redrawn with another framing; at full size it stays put
-            j.setdefault('ref_max_px', 0)
+        for k, v in KIND_DEFAULTS.get(j.get('kind'), {}).items():
+            if k not in given:
+                j.setdefault(k, v)
         for k in PER_JOB:
             j.setdefault(k, p[k])
         j.setdefault('images', [])
@@ -178,7 +184,7 @@ def graph(p, j, n, seed):
         g[f'lora{i}'] = {'class_type': 'LoraLoader', 'inputs': {
             'model': model, 'clip': clip, 'lora_name': f, 'strength_model': s, 'strength_clip': s}}
         model, clip = [f'lora{i}', 0], [f'lora{i}', 1]
-    if j['kind'] == 'plate':
+    if not j['images']:
         for k, t in (('pos', j['prompt']), ('neg', '')):
             g[k] = {'class_type': 'CLIPTextEncode', 'inputs': {'clip': clip, 'text': t}}
     else:
@@ -206,7 +212,7 @@ def graph(p, j, n, seed):
         model = ['patch', 0]
     g['sample'] = {'class_type': 'KSampler', 'inputs': {
         'model': model, 'positive': ['pos', 0], 'negative': ['neg', 0], 'latent_image': ['lat', 0], 'seed': seed,
-        'steps': int(j['steps']), 'cfg': 1.0, 'sampler_name': 'euler', 'scheduler': 'simple', 'denoise': 1.0}}
+        'steps': int(j['steps']), 'cfg': 1.0, 'sampler_name': 'euler', 'scheduler': j['scheduler'], 'denoise': 1.0}}
     g['decode'] = {'class_type': 'VAEDecode', 'inputs': {'samples': ['sample', 0], 'vae': ['vae', 0]}}
     g['save'] = {'class_type': 'SaveImage', 'inputs': {
         'images': ['decode', 0], 'filename_prefix': f"{p['rel']}/{j['id']}_{n:03d}_s{seed}"}}
@@ -222,6 +228,8 @@ def cmd_show(p, a):
             print(f'  picture {i + 1} = {role}: {ref}')
         for f, s in j['stack']:
             print(f'  LoRA {f} at {s:g}')
+        if j['kind'] == 'text' and not j['stack']:
+            print('  no LoRA: the people will be strangers')
         print(f"\n{j['prompt'].strip()}")
 
 
