@@ -398,6 +398,7 @@ Optional, installed alongside — not replacing — ComfyUI. Install + full attr
 | rgthree-comfy | https://github.com/rgthree/rgthree-comfy | Quality-of-life nodes incl. the Power Lora Loader used by style workflows. |
 | ComfyUI-Custom-Scripts | https://github.com/pythongosssss/ComfyUI-Custom-Scripts | Editor/UX enhancements for the ComfyUI graph. |
 | ComfyUI-Easy-Use | https://github.com/yolain/ComfyUI-Easy-Use | Simplified/composite nodes for building workflows. |
+| WAS Node Suite, LiteCa node only | https://github.com/WASasquatch/was-node-suite-comfyui | `LiteCa Feature Cache` (MIT, LiteCa itself Apache-2.0): the `fast` option of the trailer script. Installed on its own by `scripts/install-liteca-node.sh`. |
 | comfyui-krea2edit | https://github.com/lbouaraba/comfyui-krea2edit | Nodes for the Krea-2 image-edit workflows. |
 | ComfyUI_Text_Translation | https://github.com/TFL-TFL/ComfyUI_Text_Translation | In-graph prompt translation. |
 | ComfyUI-llama-cpp_vlm | https://github.com/mickeylan/ComfyUI-llama-cpp_vlm | Runs local VLM (GGUF + mmproj) inference inside ComfyUI for image captioning/analysis. |

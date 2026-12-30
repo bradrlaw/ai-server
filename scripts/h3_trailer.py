@@ -42,7 +42,7 @@ UPSCALE_MODEL = 'minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors'
 MAX_FRAMES = 245  # ~10 s; longer lines should be split over two shots
 TURBO = {'8step': 'h3/minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_resized_avg_rank_64_bf16.safetensors',
          '4step': 'h3/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors'}
-DEFAULTS = {'instance': 'open', 'aspect': '16:9 (Widescreen)', 'megapixels': 0.4, 'turbo': '8step',
+DEFAULTS = {'instance': 'open', 'aspect': '16:9 (Widescreen)', 'megapixels': 0.4, 'turbo': '8step', 'fast': False,
             'lead': 0.25, 'tail': 0.5, 'shot_seconds': 3.0, 'voice_lufs': -24, 'fx_db': -34, 'fx_db_no_line': -28, 'room_db': -57,
             'fx_candidates': 4, 'rooms': {},
             'foley_negative': 'speech, talking, voice, singing, music, narration, static, hiss, white noise, crackle',
@@ -115,6 +115,11 @@ def load_plan(path):
             if spk not in s['characters'] and not s.get('voiceover'):
                 s['characters'].append(spk)
         s.setdefault('sound', 'lock')
+        s.setdefault('fast', p['fast'])
+        if not isinstance(s['fast'], bool):
+            sys.exit(f"shot {s['id']}: fast must be true or false")
+        if s['fast'] and p['turbo'] != '8step':
+            sys.exit(f"shot {s['id']}: fast is for turbo 8step (at 4 steps it saves little and the lips follow the voice less)")
         if s.get('room') and s['room'] not in p['rooms']:
             sys.exit(f"shot {s['id']}: room {s['room']!r} is not in plan.rooms")
         if s['sound'] not in ('lock', 'native'):
@@ -403,7 +408,7 @@ def fx_db(p, s):
     return s.get('fx_db', p['fx_db'] if s.get('line') else p['fx_db_no_line'])
 
 
-def graph(p, s, d, foley=False):
+def graph(p, s, d, foley=False, fast=True):
     """One shot. foley=True adds the effects inside the graph (for the ComfyUI UI); the pipeline makes them in cmd_foley."""
     frames = shot_frames(p, s, d)
     if frames is None:
@@ -450,6 +455,11 @@ def graph(p, s, d, foley=False):
         steps, sched = 8, 'beta'
     else:
         steps, sched = 4, 'simple'
+    if s['fast'] and fast:  # last in the chain, after every LoRA: 3 of the 8 steps come from its cache
+        g['fast'] = {'class_type': 'WASLiteCa', 'inputs': {
+            'model': [model, 0], 'settings': 'fast', 'start_percent': 0.15, 'end_percent': 0.9, 'gate_rank': 3, 'warmup_steps': 8,
+            'refresh_interval': 5, 'max_order': 1, 'forecast': 'taylor', 'correction': 'ttc'}}
+        model = 'fast'
     g['guider'] = {'class_type': 'BasicGuider', 'inputs': {'model': [model, 0], 'conditioning': ['r2v', 0]}}
     g['sigmas'] = {'class_type': 'BasicScheduler', 'inputs': {
         'scheduler': sched, 'steps': steps, 'denoise': 1.0, 'model': [model, 0]}}
@@ -615,6 +625,8 @@ def render_shots(p, a):
         s.pop('whole', None)  # a new take is made with spare frames
         if s['sound'] == 'lock':
             prepare_audio(p, s, d)
+        if s['fast'] and 'WASLiteCa' not in api(dict(p, instance=inst), '/object_info/WASLiteCa'):
+            sys.exit(f"fast needs the LiteCa node on {inst}: run scripts/install-liteca-node.sh and restart ComfyUI")
         t = time.time()
         ok, err = render_on(p, s, d, inst)
         took = time.time() - t
@@ -678,7 +690,7 @@ def up_done(p, d, s):
 
 def upscale_graph(p, s, d, chain, index):
     """H3 Chain Upscale of one saved latent, with the models and conditioning the shot was rendered with."""
-    full = graph(p, s, d)
+    full = graph(p, s, d, fast=False)
     model, g, need = full['guider']['inputs']['model'], {}, ['r2v', 'vvae']
     need.append(model[0])
     while need:
@@ -1379,7 +1391,7 @@ def cmd_status(p, a):
         cur = current_take(p, d, s)
         rows.append(f"{s['id']:8s} shot   {(str(fr) + 'f') if fr else '?':>5s} {sec:5.1f}s  tts {tts:4s} "
                     f"takes {len(takes(d, s['id']))}  using {os.path.basename(cur) if cur else '-'}  seed {s['seed']}"
-                    + (f"  continues {s['prev']}" if s.get('prev') else '') + ('  OUTDATED, run shots' if outdated(p, d, s) else ''))
+                    + ('  fast' if s['fast'] else '') + (f"  continues {s['prev']}" if s.get('prev') else '') + ('  OUTDATED, run shots' if outdated(p, d, s) else ''))
     print(f"{p['name']}: {len(p['shots'])} parts, ~{total:.0f} s, instance {p['instance']}, turbo {p['turbo']}\n"
           f"work {d['work']}\nshots {d['output']}")
     print('\n'.join(rows))
