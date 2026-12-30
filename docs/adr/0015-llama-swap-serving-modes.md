@@ -232,3 +232,7 @@ llama-swap, so it wasn't re-rendered just for comments.
 `agentic` now runs `chat` (Qwen4-35B-A3B) at P=8 with 24k per slot and MTP on, in place of
 `gemma-26b`, which was retired as a served slot. Residency is the daily set `qq`, so the mode no
 longer evicts `chat`. Measurements and trade-offs: [ADR-0045](0045-retire-gemma-comparison-slots-agentic-on-chat.md).
+
+## Addendum 2026-12-30: `manual`
+A fifth mode, `manual`, lets the owner pick each GPU's model and keeps it there:
+[ADR-0060](0060-manual-serving-mode.md).

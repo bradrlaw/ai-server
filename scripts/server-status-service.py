@@ -282,9 +282,10 @@ LEASE_SWEEP_INTERVAL = float(os.environ.get("LEASE_SWEEP_INTERVAL", "60"))
 try:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import gpu_lease
+    import manual_mode
 except Exception as _exc:  # noqa: BLE001 - the dashboard must come up without it
-    print(f"[lease] gpu_lease unavailable ({_exc}); GPU leases not shown or swept")
-    gpu_lease = None
+    print(f"[lease] gpu_lease unavailable ({_exc}); GPU leases not shown or swept, no manual mode")
+    gpu_lease = manual_mode = None
 finally:
     sys.path.pop(0)
 # Command prefix used to control the ComfyUI units (needs a scoped sudoers rule).
@@ -663,12 +664,12 @@ def list_modes() -> list:
     return out
 
 
-def _run_mode_switch(name: str) -> None:
-    """`llama-swap-mode.py set <name>` in the background: it renders the config and then warms
+def _run_mode_switch(*args: str) -> None:
+    """`llama-swap-mode.py <args>` in the background: `set` renders the config and then warms
     the mode's models, which can take minutes (a Strata cold load is about 90 s)."""
     err = ""
     try:
-        r = subprocess.run([sys.executable, MODE_SCRIPT, "set", name], capture_output=True,
+        r = subprocess.run([sys.executable, MODE_SCRIPT, *args], capture_output=True,
                            text=True, timeout=1800)
         if r.returncode != 0:
             err = (r.stderr or r.stdout or f"exit {r.returncode}").strip()[-300:]
@@ -682,12 +683,56 @@ def _run_mode_switch(name: str) -> None:
 def start_mode_switch(name: str) -> tuple[int, str]:
     if name not in {m["name"] for m in list_modes()}:
         return 400, f"unknown mode {name!r}"
+    return _start_switch(f"switching to {name}", "set", name)
+
+
+def _start_switch(what: str, *args: str) -> tuple[int, str]:
     with _mode_lock:
         if _mode_switch["name"]:
-            return 409, f"already switching to {_mode_switch['name']}"
-        _mode_switch.update(name=name, since=time.time(), error="")
-    threading.Thread(target=_run_mode_switch, args=(name,), daemon=True).start()
-    return 202, f"switching to {name}"
+            return 409, f"busy: {_mode_switch['name']}"
+        _mode_switch.update(name=what, since=time.time(), error="")
+    threading.Thread(target=_run_mode_switch, args=args, daemon=True).start()
+    return 202, what
+
+
+def _manual_active() -> bool:
+    return manual_mode is not None and manual_mode.active()
+
+
+def start_card_change(gpu: str, model: str) -> tuple[int, str]:
+    """Manual mode: put `model` on its card(s), or empty card `gpu` when model is ""."""
+    if not _manual_active():
+        return 409, "only in manual mode"
+    where = gpu_lease.model_gpus()
+    if model:
+        if gpu not in where.get(model, ()):
+            return 400, f"{model!r} doesn't run on GPU {gpu}"
+        return _start_switch(f"loading {model}", "load", model)
+    if gpu not in set().union(*where.values()):
+        return 400, f"unknown GPU {gpu!r}"
+    return _start_switch(f"emptying GPU {gpu}", "unload", gpu)
+
+
+def collect_cards() -> list:
+    """Manual mode: [{gpu, model, choices: [{model, gpus}]}] per card; [] in the other modes."""
+    if not _manual_active():
+        return []
+    try:
+        where = gpu_lease.model_gpus()
+    except Exception as exc:  # noqa: BLE001 - the page must still render
+        print(f"[mode] reading the manual cards failed: {exc}")
+        return []
+    assigned = manual_mode.cards()
+    return [
+        {"gpu": g, "model": assigned.get(g),
+         "choices": [{"model": m, "gpus": sorted(on)} for m, on in where.items() if g in on]}
+        for g in sorted(set().union(*where.values()))
+    ]
+
+
+def _daily_models(default: list) -> list:
+    """What to warm after a boot or quiet hours: in manual mode, the assigned models."""
+    return manual_mode.models() if _manual_active() else default
 
 
 def collect_mode() -> dict:
@@ -781,7 +826,7 @@ def collect_models() -> dict:
     ]
     return {"reachable": True, "loaded": loaded, "available": available,
             "mode": cfg["mode"], "config": cfg["models"],
-            "modes": list_modes(), "switching": _mode_switch["name"],
+            "modes": list_modes(), "switching": _mode_switch["name"], "cards": collect_cards(),
             "switch_error": _mode_switch["error"]}
 
 
@@ -1014,7 +1059,7 @@ def collect_services() -> list:
             row["train_gpu_choices"] = AITK_GPU_CHOICES
             # The daily model(s) that go offline while training on each card.
             row["train_gpu_llms"] = {
-                g: (gpu_lease.RESTORE.get(g, []) if gpu_lease else []) for g in AITK_GPU_CHOICES
+                g: (gpu_lease.restore_models(g) if gpu_lease else []) for g in AITK_GPU_CHOICES
             }
         out.append(row)
     return out
@@ -1747,15 +1792,20 @@ def _fast_keeper_loop():
                     for m in (running.get("running") or [])
                     if isinstance(m, dict)
                 }
+                # In manual mode the idx0 slot gets the model assigned to it, or stays empty.
+                want = (manual_mode.restore_list("0", [SMALL_KEEP_MODEL])
+                        if manual_mode else [SMALL_KEEP_MODEL])
                 # Only warm when the idx0 slot is empty (neither variant loaded),
                 # so we never evict small-uncensored while it is in use.
                 if (
-                    not _QUIET_SUPPRESS_KEEPER.is_set()
+                    want
+                    and not _QUIET_SUPPRESS_KEEPER.is_set()
+                    and not _mode_switch["name"]
                     and SMALL_KEEP_MODEL not in loaded
                     and SMALL_KEEP_ALT not in loaded
                 ):
-                    print(f"[keeper] idx0 slot empty — warming {SMALL_KEEP_MODEL!r}")
-                    _warm_model(SMALL_KEEP_MODEL)
+                    print(f"[keeper] idx0 slot empty — warming {want[0]!r}")
+                    _warm_model(want[0])
         except Exception as exc:  # noqa: BLE001 - keeper must never crash the service
             print(f"[keeper] loop error: {exc}")
         time.sleep(SMALL_KEEPER_INTERVAL)
@@ -2077,7 +2127,7 @@ def _exit_window() -> None:
             if not ok:
                 print(f"[quiet] start {unit} failed: {detail}")
         _save_quiet_stopped([])
-    for m in QUIET_WARM_ON_EXIT:
+    for m in _daily_models(QUIET_WARM_ON_EXIT):
         _warm_model(m)
     _set_power_state("active", "")
 
@@ -2121,9 +2171,9 @@ def _quiet_hours_loop():
     if QUIET_WARM_ON_START and phase == "active" and not effective_in_window():
         print(
             "[quiet] booted outside quiet window — warming "
-            f"{', '.join(QUIET_WARM_ON_START)}"
+            f"{', '.join(_daily_models(QUIET_WARM_ON_START)) or 'nothing (manual mode)'}"
         )
-        for m in QUIET_WARM_ON_START:
+        for m in _daily_models(QUIET_WARM_ON_START):
             _warm_model(m)
     while True:
         try:
@@ -2256,7 +2306,7 @@ _HTML = """<!doctype html>
 <div id="toasts"></div>
 <header><button class="act" style="float:right" onclick="logout()">Sign out</button><button class="act" style="float:right;margin-right:8px" onclick="resetLayout()" title="Restore default section order/widths">Reset layout</button><h1>AI Server Status</h1><div class="modebar" id="modebar" style="display:none">Mode <select id="modesel" onchange="switchMode(this)" title="Switch the llama-swap serving mode"></select> <span class="sub" id="modemsg"></span></div><div class="sub" id="sub">loading…</div></header>
 <main>
-  <section id="modelssec"><h2><span class="drag-handle" title="Drag to reorder">⠿</span><span class="hgrow">Models (llama-swap) <span class="hsub" id="modebadge"></span></span><button class="wbtn" onclick="cycleWidth('modelssec')" title="Resize">⤢</button></h2><div id="models">…</div></section>
+  <section id="modelssec"><h2><span class="drag-handle" title="Drag to reorder">⠿</span><span class="hgrow">Models (llama-swap) <span class="hsub" id="modebadge"></span></span><button class="wbtn" onclick="cycleWidth('modelssec')" title="Resize">⤢</button></h2><div id="cards" class="modebar" style="display:none;margin-bottom:10px"></div><div id="models">…</div></section>
   <section id="gpussec"><h2><span class="drag-handle" title="Drag to reorder">⠿</span><span class="hgrow">GPUs</span><button class="wbtn" onclick="cycleWidth('gpussec')" title="Resize">⤢</button></h2><div id="gpus">…</div></section>
   <section id="historysec"><h2><span class="drag-handle" title="Drag to reorder">⠿</span><span class="hgrow">History <span class="hsub" id="histspan"></span></span><button class="wbtn" onclick="cycleWidth('historysec')" title="Resize">⤢</button></h2><div id="history">…</div></section>
   <section id="hostsec"><h2><span class="drag-handle" title="Drag to reorder">⠿</span><span class="hgrow">Host (CPU / RAM / Disk)</span><button class="wbtn" onclick="cycleWidth('hostsec')" title="Resize">⤢</button></h2><div id="host">…</div></section>
@@ -2489,7 +2539,29 @@ function renderModeBar(m, actions){
     sel.value=m.mode;
   }
   sel.disabled=!!m.switching;
-  msg.textContent=m.switching? 'switching to '+m.switching+'… (models reload, can take a few minutes)' : (m.switch_error? 'last switch failed: '+m.switch_error : '');
+  msg.textContent=m.switching? m.switching+'… (can take a few minutes)' : (m.switch_error? 'last change failed: '+m.switch_error : '');
+}
+function renderCards(m, actions){
+  const box=document.getElementById('cards'), cards=m.cards||[];
+  if(!cards.length||!(actions&&actions.mode)){ box.style.display='none'; return; }
+  box.style.display='';
+  if(box.contains(document.activeElement)&&!m.switching) return;
+  box.innerHTML=cards.map(c=>'<div style="margin:4px 0">GPU '+esc(c.gpu)+' <select data-gpu="'+esc(c.gpu)+'" onchange="switchCard(this)"'+(m.switching?' disabled':'')+'>'+
+    '<option value="">(empty)</option>'+
+    c.choices.map(x=>'<option value="'+esc(x.model)+'"'+(x.model===c.model?' selected':'')+'>'+esc(x.model)+(x.gpus.length>1?' (GPUs '+esc(x.gpus.join('+'))+')':'')+'</option>').join('')+
+    '</select></div>').join('');
+}
+async function switchCard(el){
+  const gpu=el.dataset.gpu, model=el.value;
+  el.blur();
+  if(!confirm((model? 'Load '+model+' on GPU '+gpu : 'Empty GPU '+gpu)+'?\\nWhat runs there now is unloaded; in-flight requests to it fail.')){ setTimeout(refresh,0); return; }
+  el.disabled=true;
+  try{
+    const r=await api('actions/card?gpu='+encodeURIComponent(gpu)+'&model='+encodeURIComponent(model),{method:'POST'});
+    const dd=await r.json();
+    toast(dd.ok? esc(dd.detail)+'…' : 'Change failed: '+esc(dd.detail||dd.error||String(r.status)), !dd.ok);
+  }catch(e){ toast('Change error: '+esc(String(e)), true); }
+  finally{ setTimeout(refresh, 800); }
 }
 async function switchMode(el){
   const name=el.value;
@@ -2511,6 +2583,7 @@ async function refresh(){  try{
     const mode = m.mode && m.mode!=='unknown' ? m.mode : null;
     document.getElementById('modebadge').textContent = mode ? '· mode: '+mode : '';
     renderModeBar(m, d.actions);
+    renderCards(m, d.actions);
     function cfgCols(x){
       const p = x.parallel!=null ? x.parallel : (m.config&&m.config[x.model]? m.config[x.model].parallel : null);
       const cps = x.ctx_per_slot!=null ? x.ctx_per_slot : (m.config&&m.config[x.model]? m.config[x.model].ctx_per_slot : null);
@@ -3466,6 +3539,17 @@ class Handler(BaseHTTPRequestHandler):
             qs = urllib.parse.parse_qs(
                 self.path.split("?", 1)[1] if "?" in self.path else "")
             code, detail = start_mode_switch(qs.get("name", [""])[0])
+            _cache["at"] = 0.0
+            self._send(code, json.dumps(
+                {"ok": code == 202, "detail": detail}).encode("utf-8"), "application/json")
+        elif path == "/actions/card":
+            if not STATUS_ACTIONS_ENABLED:
+                self._send(403, json.dumps(
+                    {"ok": False, "error": "actions disabled"}).encode("utf-8"), "application/json")
+                return
+            qs = urllib.parse.parse_qs(
+                self.path.split("?", 1)[1] if "?" in self.path else "")
+            code, detail = start_card_change(qs.get("gpu", [""])[0], qs.get("model", [""])[0])
             _cache["at"] = 0.0
             self._send(code, json.dumps(
                 {"ok": code == 202, "detail": detail}).encode("utf-8"), "application/json")

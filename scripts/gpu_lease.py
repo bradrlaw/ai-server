@@ -13,7 +13,7 @@ from then on), then unloads the llama-swap models on it and asks ComfyUI to rele
 the gpu-preflight request files. Finally it waits until the card is nearly empty. If a render
 is running, or the card doesn't drain, it drops the lease and raises LeaseError. Once the
 holder is done, release() or sweep() removes the lease and warms that card's daily model back
-(GPU_LEASE_RESTORE).
+(GPU_LEASE_RESTORE; in manual mode the model assigned to the card, ADR-0060).
 
 CLI (stdlib + PyYAML):
   gpu_lease.py status [--json]           active leases
@@ -292,17 +292,26 @@ def release(lease, restore=True):
             warm(lease["gpu"])
 
 
+def restore_models(gpu):
+    """Models that come back onto the card when its lease ends."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.append(here)
+    import manual_mode
+    return manual_mode.restore_list(gpu, RESTORE.get(str(gpu), []))
+
+
 def warm(gpu, background=True):
-    """Warm GPU_LEASE_RESTORE models for the card (detached by default, so exits aren't held up)."""
+    """Warm the card's restore_models() (detached by default, so exits aren't held up)."""
     gpu = str(gpu)
-    if not RESTORE.get(gpu) or active(gpu):
+    if not restore_models(gpu) or active(gpu):
         return
     if background:
         subprocess.Popen([sys.executable, os.path.abspath(__file__), "warm", "--gpu", gpu, "--foreground"],
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          start_new_session=True)
         return
-    for model in RESTORE[gpu]:
+    for model in restore_models(gpu):
         try:
             _http("POST", "/v1/chat/completions",
                   {"model": model, "messages": [{"role": "user", "content": "hi"}], "max_tokens": 1}, timeout=600)

@@ -377,6 +377,7 @@ docker compose logs -f litellm                       # follow logs
 | Add/change a served model | `config/llama-swap.base.yaml` (model block **+** `matrix` set) **and** `docker/litellm/config.yaml` (matching `model_list` entry) | `scripts/llama-swap-mode.py set <current-mode>` to re-render the active `config/llama-swap.yaml` (llama-swap auto-reloads it); `docker compose restart litellm` |
 | Always-on / preloaded model | `hooks.on_startup.preload` in `config/llama-swap.base.yaml` (or a mode's `preload:`) | re-render (`llama-swap-mode.py set <mode>`) then `sudo systemctl restart llama-swap` (boot preload only runs at process start) |
 | Switch serving mode (daily / heavy-coding / agentic) | — | `scripts/llama-swap-mode.py set agentic` (no restart — renders `config/llama-swap.yaml`, `-watch-config` reloads, warms the mode's models). Or from a client via the [`llama-swap-mode` MCP](#llama-swap-mode-mcp-switch-serving-modes-from-a-client) (`set_mode`). `llama-swap-mode.py list` / `current` / `show <mode>` to inspect. |
+| Pick each GPU's model by hand and keep it there (ADR-0060) | — | `scripts/llama-swap-mode.py set manual`, then `load <model>` / `unload <gpu>` / `cards`, or the dropdowns in the status page's **Models** section. Requests for other models fail until you change it or `set daily`. |
 | Add a serving mode | new `config/modes/<name>.yaml` overlay (`overrides` per-model `parallel`/`concurrencyLimit`/`ctx_size`, `preload`, `warm`) | `scripts/llama-swap-mode.py set <name>` |
 | GPU power caps | `power_limits` in `scripts/gpu-fan-control.config.json` (or the status dashboard's per-GPU power dropdown) | none — the daemon re-reads it every `power_recheck_sec` (30 s) and applies it live; a raw `nvidia-smi -pl` is reverted on the next pass |
 | GPU fan curves / `min_duty` / zones / `tach` / `stall_rpm` | `scripts/gpu-fan-control.config.json` | `sudo systemctl restart gpu-fan-control` (loaded only at startup; `sudo scripts/install-fan-service.sh` validates first, then restarts) |
@@ -1483,6 +1484,7 @@ generated `config/llama-swap.yaml`; llama-swap's `-watch-config` reloads it, so
   - `current_mode` — active mode + effective per-model config (parallel / ctx / ctx-per-slot / concurrencyLimit / gpus).
   - `show_mode <mode>` — preview the config a mode *would* produce (no change).
   - `set_mode <mode>` — render + activate a mode and warm its models (a large (re)load can take a few minutes; `MODE_SWITCH_TIMEOUT` default 900 s).
+  - `load_model <model>` / `unload_gpu <gpu>` — `manual` mode only: set or empty a GPU (ADR-0060).
 - **Server:** native systemd service `scripts/llama-swap-mode-mcp.service` runs the
   script with `MODE_MCP_TRANSPORT=streamable-http` on **`0.0.0.0:9120`** (endpoint
   `/mcp`), reusing the `comfyui-mcp` venv (it has `mcp`). It runs on the **host**

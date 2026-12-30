@@ -52,7 +52,7 @@
       "url": "http://host.docker.internal:9130/mcp"
     },
     "llama-swap-mode": {
-      "//": "Switch the llama-swap SERVING MODE (daily / heavy-coding / ...) from a client. Runs NATIVELY on the host (scripts/llama-swap-mode-mcp.service, docker/mcpo/llama_swap_mode_mcp.py) at :9120 because it edits config/llama-swap.yaml + calls llama-swap :9090; mcpo proxies it here. Tools: list_modes, current_mode, show_mode, set_mode. Modes are overlays in config/modes/ applied over config/llama-swap.base.yaml by scripts/llama-swap-mode.py.",
+      "//": "Switch the llama-swap SERVING MODE (daily / heavy-coding / ...) from a client. Runs NATIVELY on the host (scripts/llama-swap-mode-mcp.service, docker/mcpo/llama_swap_mode_mcp.py) at :9120 because it edits config/llama-swap.yaml + calls llama-swap :9090; mcpo proxies it here. Tools: list_modes, current_mode, show_mode, set_mode, load_model, unload_gpu (the last two in manual mode only). Modes are overlays in config/modes/ applied over config/llama-swap.base.yaml by scripts/llama-swap-mode.py.",
       "type": "streamable-http",
       "url": "http://host.docker.internal:9120/mcp"
     }

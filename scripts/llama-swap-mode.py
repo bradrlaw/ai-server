@@ -17,6 +17,9 @@ Subcommands:
   current              print the active mode (read from the active file marker)
   show [mode]          show effective per-model config (parallel / ctx / gpus)
   set <mode>           render + activate <mode>, then warm its preload models
+  cards                manual mode: the model assigned to each GPU
+  load <model>         manual mode: put <model> on its GPU(s), replacing what was there
+  unload <gpu>         manual mode: empty a GPU and keep it empty
 
 Add --json to any subcommand for machine-readable output (used by the MCP tool
 and the status service).
@@ -27,6 +30,8 @@ Run with any Python that has PyYAML (system python3 has it):
 from __future__ import annotations
 
 import argparse
+import contextlib
+import fcntl
 import json
 import os
 import re
@@ -36,11 +41,15 @@ import urllib.request
 
 import yaml
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gpu_lease  # noqa: E402
+import manual_mode  # noqa: E402
+
 ROOT = "/srv/ai"
 CONFIG_DIR = os.path.join(ROOT, "config")
-BASE = os.path.join(CONFIG_DIR, "llama-swap.base.yaml")
-ACTIVE = os.path.join(CONFIG_DIR, "llama-swap.yaml")
-MODES_DIR = os.path.join(CONFIG_DIR, "modes")
+BASE = os.environ.get("LLAMASWAP_BASE", os.path.join(CONFIG_DIR, "llama-swap.base.yaml"))
+ACTIVE = os.environ.get("LLAMASWAP_CONFIG", os.path.join(CONFIG_DIR, "llama-swap.yaml"))
+MODES_DIR = os.environ.get("LLAMASWAP_MODES_DIR", os.path.join(CONFIG_DIR, "modes"))
 SWAP_URL = os.environ.get("LLAMASWAP_URL", "http://127.0.0.1:9090").rstrip("/")
 
 MARKER_RE = re.compile(r"^#\s*ACTIVE-MODE:\s*([A-Za-z0-9_-]+)")
@@ -179,6 +188,31 @@ def _rewrite_preload(lines: list[str], preload: list[str]) -> list[str]:
     return out
 
 
+def _manual_lines(lines: list[str]) -> list[str]:
+    """Manual mode: no idle unloads, no startup preload, and no evictions (every model may
+    co-reside as far as the matrix knows; gpu-preflight refuses the ones not assigned)."""
+    matrix = yaml.safe_load("".join(lines))["routing"]["router"]["settings"]["matrix"]
+    out, skip = [], None
+    for line in lines:
+        indent = len(line) - len(line.lstrip())
+        if skip is not None:
+            if not line.strip() or indent > skip:
+                continue
+            skip = None
+        if re.match(r"^    ttl:", line):
+            continue
+        if re.match(r"^\s*preload:\s*$", line):
+            out.append(" " * indent + "preload: []\n")
+            skip = indent
+        elif re.match(r"^\s*sets:\s*$", line):
+            out.append(line)
+            out.append(" " * (indent + 2) + 'all: "' + " & ".join(matrix["vars"]) + '"\n')
+            skip = indent
+        else:
+            out.append(line)
+    return out
+
+
 def render(mode: str) -> str:
     spec = load_mode(mode)
     overrides = spec.get("overrides") or {}
@@ -198,6 +232,8 @@ def render(mode: str) -> str:
             i += 1
 
     out = _rewrite_preload(out, spec.get("preload") or [])
+    if spec.get("manual"):
+        out = _manual_lines(out)
 
     header = (
         f"# ACTIVE-MODE: {spec['name']}\n"
@@ -282,23 +318,149 @@ def _warm(model: str, timeout: float = 600.0) -> bool:
         return False
 
 
+@contextlib.contextmanager
+def _manual_lock():
+    """One change to the assignment at a time (CLI, status page and MCP can all ask)."""
+    os.makedirs(os.path.dirname(manual_mode.STATE), exist_ok=True)
+    with open(manual_mode.STATE + ".lock", "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
+def _running() -> list[str]:
+    return [m["model"] for m in gpu_lease._http("GET", "/running", timeout=10).get("running") or []]
+
+
+def _all_cards() -> dict:
+    return {g: None for g in sorted(set().union(*gpu_lease.model_gpus().values()))}
+
+
+def _swap_pids(gpus: set[str]) -> list[str]:
+    """Processes on these cards that llama-swap started (at any depth)."""
+    uuids = {u for i, u in gpu_lease._smi("--query-gpu=index,uuid") if i in gpus}
+    found = []
+    for pid, uuid in gpu_lease._smi("--query-compute-apps=pid,gpu_uuid"):
+        p = pid if uuid in uuids else "0"
+        while p not in ("0", "1"):
+            try:
+                with open(f"/proc/{p}/stat") as f:
+                    head, tail = f.read().rsplit(")", 1)
+            except OSError:
+                break
+            if head.endswith("(llama-swap"):
+                found.append(pid)
+                break
+            p = tail.split()[1]
+    return found
+
+
+def _empty_cards(gpus: set[str], keep: str | None = None, wait: float = 60.0) -> list[str]:
+    """Unload what llama-swap runs on these cards, except `keep`. The unload call can return before
+    the process has left the card, so wait for that: loading into it would run out of memory."""
+    where = gpu_lease.model_gpus()
+    gone = [m for m in _running() if m != keep and where.get(m, set()) & gpus]
+    for model in gone:
+        gpu_lease._http("POST", f"/api/models/unload/{model}", timeout=60)
+    deadline = time.monotonic() + wait
+    # A client may ask for `keep` meanwhile; then it is loading already and there's nothing to wait for.
+    while (gone and time.monotonic() < deadline and _swap_pids(gpus)
+           and not (keep and keep in _running())):
+        time.sleep(0.5)
+    return gone
+
+
+def _need_manual() -> None:
+    if not manual_mode.active():
+        raise SystemExit(f"only in manual mode (now: {current_mode()}); run `set manual` first")
+
+
+def _warm_assigned(model: str) -> tuple[bool, str]:
+    """Load an assigned model now. Returns (loaded, why not)."""
+    for gpu in sorted(gpu_lease.model_gpus()[model]):
+        lease = gpu_lease.active(gpu)
+        if lease:
+            return False, (f"GPU {gpu} is reserved for {gpu_lease.describe(lease)}; "
+                           f"{model} loads when that job ends")
+    if _warm(model):
+        return True, ""
+    if model not in manual_mode.models():
+        return False, f"{model} was replaced by another change while it was loading"
+    return False, (f"{model} is assigned but didn't load (a ComfyUI render may hold the card). "
+                   f"It loads on the next request; details: curl -m 2 {SWAP_URL}/logs/stream/{model}")
+
+
+def load_model(model: str) -> dict:
+    """Manual mode: put a model on its card(s). Other cards keep running untouched."""
+    where = gpu_lease.model_gpus()
+    if model not in where:
+        raise SystemExit(f"unknown model '{model}' (known: {', '.join(where)})")
+    with _manual_lock():
+        _need_manual()
+        cards = {**_all_cards(), **manual_mode.cards()}
+        displaced = {cards[g] for g in where[model]} - {None, model}
+        # A two-card model that loses one card leaves the other one empty.
+        cards = {g: (None if m in displaced else m) for g, m in cards.items()}
+        cards.update({g: model for g in where[model]})
+        # Written before unloading, so a client can't bring the old model back in between.
+        manual_mode.write(cards)
+        gone = _empty_cards(where[model], keep=model)
+    ok, why = _warm_assigned(model)
+    return {"loaded": model if ok else None, "unloaded": gone, "detail": why,
+            "cards": manual_mode.cards()}
+
+
+def unload_card(gpu: str) -> dict:
+    """Manual mode: empty a card and keep it empty (both cards if a two-card model is on it)."""
+    with _manual_lock():
+        _need_manual()
+        cards = {**_all_cards(), **manual_mode.cards()}
+        if gpu not in cards:
+            raise SystemExit(f"unknown GPU '{gpu}' (known: {', '.join(cards)})")
+        model = cards[gpu]
+        manual_mode.write({g: (None if g == gpu or (model and m == model) else m)
+                           for g, m in cards.items()})
+        gone = _empty_cards({gpu})
+    return {"unloaded": gone, "detail": "", "cards": manual_mode.cards()}
+
+
+def _initial_cards() -> dict:
+    """What manual mode starts with: the models loaded right now."""
+    cards = _all_cards()
+    where = gpu_lease.model_gpus()
+    for model in _running():
+        cards.update({g: model for g in where.get(model, ())})
+    return cards
+
+
 def set_mode(mode: str, warm: bool = True) -> dict:
     spec = load_mode(mode)
     rendered = render(mode)
     # sanity: the rendered active config must be valid YAML
     yaml.safe_load(rendered)
-    with open(ACTIVE, "w") as f:
-        f.write(rendered)
+    manual = bool(spec.get("manual"))
+    with _manual_lock():
+        # Setting manual again (e.g. after a base edit) keeps the assignment.
+        if manual and not manual_mode.active():
+            manual_mode.write(_initial_cards())
+        with open(ACTIVE, "w") as f:
+            f.write(rendered)
+        if not manual:
+            manual_mode.clear()
     # give -watch-config a moment to reload
     time.sleep(3)
     warmed = {}
-    warm_models = spec.get("warm")
+    warm_models = manual_mode.models() if manual else spec.get("warm")
     if warm_models is None:
         warm_models = spec.get("preload") or []
     if warm:
         for model in warm_models:
             warmed[model] = _warm(model)
+            if manual and not warmed[model]:
+                # The old process can still be stopping after the reload; "keeps what's loaded" needs a retry.
+                time.sleep(5)
+                warmed[model] = _warm(model)
     return {
+        **({"cards": manual_mode.cards()} if manual else {}),
         "mode": spec["name"],
         "label": spec["label"],
         "description": " ".join((spec.get("description") or "").split()),
@@ -318,6 +480,11 @@ def _fmt_ctx(v: int | None) -> str:
     return f"{v/1000:.0f}k" if v >= 1000 else str(v)
 
 
+def _print_cards(cards: dict) -> None:
+    for gpu, model in sorted(cards.items()):
+        print(f"  GPU {gpu}: {model or '(empty)'}")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="llama-swap config mode switcher")
     ap.add_argument("--json", action="store_true", help="machine-readable output")
@@ -329,7 +496,33 @@ def main() -> None:
     p_set = sub.add_parser("set", help="activate a mode")
     p_set.add_argument("mode")
     p_set.add_argument("--no-warm", action="store_true", help="don't warm preload models")
+    sub.add_parser("cards", help="manual mode: the model assigned to each GPU")
+    p_load = sub.add_parser("load", help="manual mode: put a model on its GPU(s)")
+    p_load.add_argument("model")
+    p_unload = sub.add_parser("unload", help="manual mode: empty a GPU")
+    p_unload.add_argument("gpu")
     a = ap.parse_args()
+
+    if a.cmd in ("cards", "load", "unload"):
+        if a.cmd == "cards":
+            _need_manual()
+            result = {"cards": {**_all_cards(), **manual_mode.cards()}}
+        else:
+            try:
+                result = load_model(a.model) if a.cmd == "load" else unload_card(a.gpu)
+            except OSError as e:
+                raise SystemExit(f"llama-swap didn't answer at {SWAP_URL}: {e}") from None
+        if a.json:
+            print(json.dumps(result, indent=2))
+        else:
+            if result.get("unloaded"):
+                print(f"unloaded: {', '.join(result['unloaded'])}")
+            if result.get("detail"):
+                print(result["detail"])
+            _print_cards(result["cards"])
+        if a.cmd == "load" and not result["loaded"]:
+            raise SystemExit(result["detail"] if a.json else 1)
+        return
 
     if a.cmd == "list":
         modes = list_modes()
@@ -348,7 +541,8 @@ def main() -> None:
     if a.cmd == "current":
         cur = current_mode()
         if a.json:
-            print(json.dumps({"current": cur, "effective": effective_config()}, indent=2))
+            print(json.dumps({"current": cur, "effective": effective_config(),
+                              **({"cards": manual_mode.cards()} if manual_mode.active() else {})}, indent=2))
         else:
             print(cur)
         return

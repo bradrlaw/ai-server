@@ -119,6 +119,9 @@ Read this first, then the detailed docs:
   (was `gemma-26b` until 2026-12-13, ADR-0045), `small` P=2). Exact values: `config/modes/*.yaml`.
   Switch with `scripts/llama-swap-mode.py set <mode>` (no restart — `-watch-config` reloads) or the
   `llama-swap-mode` MCP (`set_mode`). `list` / `current` / `show <mode>` to inspect.
+- **`manual` mode (ADR-0060):** each GPU keeps the model the owner loaded on it, or stays empty. Requests for any other
+  model fail with HTTP 500, on purpose. `llama-swap-mode.py cards` / `load <model>` / `unload <gpu>`. If the mode is
+  `manual`, don't switch modes or cards to get your model; ask the owner.
 - **Model roster** (see `config/llama-swap.base.yaml` for exact args): `coding` (Qwen3.8-27B Q6_K
   **+ MTP** self-spec decode, 160k ctx, idx1), `chat` (Qwen4-35B-A3B MoE UD-Q4_K_XL **+ MTP** + Q8_0
   engram, 192k ctx, vision, idx2; replaced Qwen3.6-35B-A3B 2026-12-13, ADR-0042; llama-swap alias

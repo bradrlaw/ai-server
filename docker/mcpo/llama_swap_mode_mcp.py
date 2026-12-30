@@ -10,6 +10,8 @@ box.
   * `current_mode` - active mode + effective per-model config (parallel/ctx)
   * `show_mode`    - effective per-model config a given mode WOULD produce
   * `set_mode`     - render + activate a mode, warming its models
+  * `load_model`   - manual mode only: put a model on its GPU(s) and keep it there
+  * `unload_gpu`   - manual mode only: empty a GPU and keep it empty
 
 This MUST run natively on the HOST (it edits config/llama-swap.yaml and calls
 llama-swap on 127.0.0.1:9090), so it is served over streamable-http (like
@@ -70,7 +72,8 @@ def current_mode() -> str:
     """Report the currently active llama-swap mode and its effective config.
 
     Returns JSON: {"current": <name>, "effective": {model: {parallel, ctx,
-    ctx_per_slot, concurrencyLimit, gpus}}}.
+    ctx_per_slot, concurrencyLimit, gpus}}}. In manual mode also "cards":
+    {gpu: assigned model or null}.
     """
     return json.dumps(_run(["current"]))
 
@@ -96,6 +99,28 @@ def set_mode(mode: str) -> str:
     mode, warm results, and effective per-model config.
     """
     return json.dumps(_run(["set", mode], timeout=TIMEOUT))
+
+
+@mcp.tool()
+def load_model(model: str) -> str:
+    """Manual mode only: load a model on its GPU(s), replacing what runs there.
+
+    `model` is a name from current_mode's "effective" (its "gpus" field says which cards
+    it uses). It stays loaded until the next manual change or a mode switch. Fails in the
+    other modes; call set_mode("manual") first, only if the user asked for manual mode.
+    Returns JSON: {"loaded", "unloaded", "detail", "cards": {gpu: model or null}}.
+    """
+    return json.dumps(_run(["load", model], timeout=TIMEOUT))
+
+
+@mcp.tool()
+def unload_gpu(gpu: str) -> str:
+    """Manual mode only: empty a GPU ("0", "1" or "2") and keep it empty.
+
+    A model that spans two GPUs is removed from both. Fails in the other modes.
+    Returns JSON: {"unloaded", "detail", "cards": {gpu: model or null}}.
+    """
+    return json.dumps(_run(["unload", gpu], timeout=TIMEOUT))
 
 
 if __name__ == "__main__":
