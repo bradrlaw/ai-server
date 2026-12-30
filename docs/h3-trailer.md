@@ -47,6 +47,7 @@ Measured in the pilot (WavLM speaker similarity, 1.0 = identical):
 | TTS | venv `venvs/tts-chatterbox` (torch 2.6 cu124, runs on the Titan X sm_52); weights `comfyui/models/TTS/chatterbox/English/` |
 | Longer takes | geiru_context_suite (Geiru Context, Context Trim, save/load latent) |
 | Upscale (optional) | Two node packs in `comfyui/custom_nodes_h3up/`, model `minimax_h3_latent_upscaler_3d_conv_v1_fp16`. See [Upscale](#upscale) |
+| Fast shots (optional) | LiteCa Feature Cache: `scripts/install-liteca-node.sh`, then restart ComfyUI |
 | Music (optional) | ACE-Step 1.5: `models/checkpoints/ace_step_1.5_turbo_aio.safetensors` (10 GB, Comfy-Org/ace_step_1.5_ComfyUI_files) |
 | Review | `venvs/comfyui-048` (faster-whisper large-v3, WavLM `models/audio/wavlm-base-plus-sv`) |
 
@@ -146,6 +147,7 @@ Paths are relative to the plan file.
 | `megapixels` | `0.4` | 0.4 MP takes ~400 s per 6 s shot at 8 steps on a V100 |
 | `lora`, `lora_strength` | none, `1.0` | A LoRA for every shot, a path under `comfyui/models/loras/`. Character LoRAs are added on top |
 | `turbo` | `8step` | `8step` (euler/beta, shift 12/3; follows the words better) or `4step` (res_multistep, ~40% faster) |
+| `fast` | `false` | `true` renders 25-30 % sooner ([Fast shots](#fast-shots)). A shot's own `fast` overrides it |
 | `lead` / `tail` | `0.25` / `0.5` | Seconds of silence before and after each line |
 | `shot_seconds` | `3.0` | Length of shots without a line |
 | `rooms` | `{}` | Name → description of the background sound of a place. Shots point to it with `room` |
@@ -199,6 +201,7 @@ Paths are relative to the plan file.
 - `sound`: `lock` (default) or `native`. `native` lets H3 make its own sound. Only for shots without
   a line, and H3 may invent speech.
 - `seed`, `take`.
+- `fast`: `true` or `false` for this shot only ([Fast shots](#fast-shots)).
 - `tts`: `exaggeration` 0.25–2, `cfg`, `temperature`, `seed`.
 - `language`: language tag of the line in the prompt (default `English`, also a top-level key). The TTS is English only.
 
@@ -246,6 +249,24 @@ right: how tall two people are next to each other, who stands where, the room.
 - **Changed the picture?** Render the shot again with `--redo`. `status` doesn't notice.
 - **Faces:** in a full-length picture they are small, and lip movement hardly shows. Go closer for lines.
 - Tested on one pair of characters: first frame 30 dB PSNR against the picture, heights unchanged over two chained shots.
+
+## Fast shots
+
+`"fast": true`, for the whole plan or for one shot, computes 5 of the 8 steps and rebuilds the other 3 from a cache
+(LiteCa, from WAS Node Suite). Off by default.
+
+| Same seeds, 0.4 MP, one V100 | Normal | Fast |
+|---|---|---|
+| One man walking and talking, three chained shots (10.8 s) | 980 s | 685 s |
+| Two people standing, two chained shots (6.6 s) | 645 s | 485 s |
+
+- **Longer takes:** the joins were as smooth as in the normal version, and face, clothes and colours held over three shots.
+- **It is another take:** the same seed gives other movement and details. Turning it on or off doesn't mark finished takes as
+  outdated; use `--redo` to render them again.
+- **Weaker with fast action:** softer picture and blurrier hands. Leave it off for those shots.
+- **Only with `turbo` `8step`.** At 4 steps it saves little and the lips followed the voice less.
+- **`upscale` ignores it** and always computes every step.
+- **Not tested** with a character LoRA.
 
 ## Upscale
 
