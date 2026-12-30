@@ -75,6 +75,10 @@ GPU leases (ADR-0052): while scripts/gpu_lease.py has this card reserved (ai-too
 training), POST /prompt gets HTTP 503 with the holder named, nothing is unloaded, and
 the idle watchdog doesn't warm FREE_GPU_RESTORE (gpu_lease warms it when the job ends).
 If gpu_lease can't be loaded, renders go ahead as before.
+
+Manual mode (ADR-0060): a render still borrows the card, but afterwards the model the owner
+assigned to it (scripts/manual_mode.py) comes back instead of FREE_GPU_RESTORE, or nothing if
+the card is set to empty.
 """
 import asyncio
 import os
@@ -125,6 +129,7 @@ REQUEST_DIR = os.environ.get("FREE_GPU_REQUEST_DIR", "/srv/ai/var/free-gpu")
 REQUEST_POLL = 0.5
 LEASE_LIB = os.environ.get("GPU_LEASE_LIB", "/srv/ai/scripts")
 _gpu_lease = None       # the gpu_lease module, loaded on first use (False: unavailable)
+_manual_mode = None     # likewise manual_mode
 REQUEST_MAX_AGE = 60
 
 # Watchdog state. Start "released, nothing owed" so a box that never generates
@@ -275,14 +280,39 @@ def _free_comfyui_vram():
         return False
 
 
+def _load_lib(name):
+    """A module from LEASE_LIB, or False if it can't be loaded."""
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            f"aiserver_{name}", os.path.join(LEASE_LIB, f"{name}.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+    except Exception as e:
+        log.warning("free_gpu: %s unavailable (%s); ignored", name, e)
+        return False
+
+
+def _restore_list():
+    """What to warm back now: FREE_GPU_RESTORE, or in manual mode this card's assigned model."""
+    global _manual_mode
+    if _manual_mode is None:
+        _manual_mode = _load_lib("manual_mode")
+    if not _manual_mode or PINNED_GPU is None:
+        return RESTORE_MODELS
+    return _manual_mode.restore_list(PINNED_GPU, RESTORE_MODELS)
+
+
 async def _restore_models():
-    """Warm FREE_GPU_RESTORE model(s) back onto their card(s) via llama-swap, so
-    the box returns to its daily resident state after an image session."""
-    if not RESTORE_MODELS:
+    """Warm _restore_list() back onto the card via llama-swap, so the box returns to
+    its resident state after an image session."""
+    models = _restore_list()
+    if not models:
         return
     import aiohttp
     async with aiohttp.ClientSession() as s:
-        for name in RESTORE_MODELS:
+        for name in models:
             try:
                 body = {
                     "model": name,
@@ -322,7 +352,7 @@ def _mark_activity():
     global _last_activity, _released, _restore_owed
     _last_activity = time.monotonic()
     _released = False
-    _restore_owed = bool(RESTORE_MODELS)
+    _restore_owed = bool(_restore_list())
 
 
 async def _systemctl_words(*args):
@@ -348,16 +378,7 @@ def _lease_holder():
     if PINNED_GPU is None:
         return None
     if _gpu_lease is None:
-        try:
-            import importlib.util
-            spec = importlib.util.spec_from_file_location(
-                "aiserver_gpu_lease", os.path.join(LEASE_LIB, "gpu_lease.py"))
-            mod = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(mod)
-            _gpu_lease = mod
-        except Exception as e:
-            log.warning("free_gpu: gpu_lease unavailable (%s); GPU leases are ignored", e)
-            _gpu_lease = False
+        _gpu_lease = _load_lib("gpu_lease")
     if not _gpu_lease:
         return None
     try:
@@ -434,11 +455,11 @@ async def _watchdog_tick():
     blocker = await _yield_blocker()
     if blocker != _yield_state:
         if blocker:
-            log.info("free_gpu: %s; won't warm %s back meanwhile", blocker, RESTORE_MODELS or "anything")
+            log.info("free_gpu: %s; won't warm %s back meanwhile", blocker, _restore_list() or "anything")
         else:
             log.info("free_gpu: no longer held back (was: %s); idle restore resumes", _yield_state)
         _yield_state = blocker
-    if blocker and RESTORE_MODELS:
+    if blocker and _restore_list():
         # The card-mate evicts RESTORE_MODELS when it renders, so owe a warm-up for
         # when it stops, even if this instance never generates meanwhile.
         _restore_owed = True
@@ -460,7 +481,7 @@ async def _watchdog_tick():
         _free_comfyui_vram()
         _released = True
         if _restore_owed:
-            log.info("free_gpu: idle — not warming %s yet (%s)", RESTORE_MODELS, blocker)
+            log.info("free_gpu: idle — not warming %s yet (%s)", _restore_list(), blocker)
 
 
 async def _idle_watchdog():

@@ -4,7 +4,7 @@
 llama-swap runs every model through this wrapper (the `llama-server` macro and the `flash` cmd in
 config/llama-swap.base.yaml):
 
-    gpu-preflight.py [--gpus 1,2] -- <real command> [args...]
+    gpu-preflight.py [--model-id NAME] [--gpus 1,2] -- <real command> [args...]
 
 ComfyUI keeps its models cached in VRAM for FREE_GPU_IDLE_SECS (300 s) after a render. An LLM
 requested inside that window used to crash on load (out of memory) and return HTTP 500. Now:
@@ -26,6 +26,9 @@ requested inside that window used to crash on load (out of memory) and return HT
 
 Leases (ADR-0052): a card reserved by scripts/gpu_lease.py (ai-toolkit training) refuses every
 load at once: exit 75 naming the holder, before ComfyUI is asked anything.
+
+Manual mode (ADR-0060): a model that isn't assigned to a card (scripts/manual_mode.py) is
+refused the same way, exit 75.
 
 Fails open: any error in the checks just execs the command. exec keeps the PID, so llama-swap's
 stop signal still reaches the real server. No sudo, stdlib only.
@@ -146,20 +149,36 @@ def check_leases(gpus, label):
             sys.exit(EXIT_BUSY)
 
 
+def check_manual(model_id):
+    """sys.exit(EXIT_BUSY) if the server is in manual mode and this model isn't assigned."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import manual_mode
+    why = manual_mode.refusal(model_id)
+    if why:
+        log(f"not loading {model_id}: {why}")
+        sys.exit(EXIT_BUSY)
+
+
 def main(argv):
-    gpus = None
-    if argv[:1] == ["--gpus"] and len(argv) > 1:
-        gpus, argv = argv[1], argv[2:]
+    gpus = model_id = None
+    while len(argv) > 1 and argv[0] in ("--gpus", "--model-id"):
+        if argv[0] == "--gpus":
+            gpus = argv[1]
+        else:
+            model_id = argv[1]
+        argv = argv[2:]
     if argv[:1] == ["--"]:
         argv = argv[1:]
     if not argv:
-        sys.exit("usage: gpu-preflight.py [--gpus 1,2] -- <command> [args...]")
+        sys.exit("usage: gpu-preflight.py [--model-id NAME] [--gpus 1,2] -- <command> [args...]")
     gpus = [g.strip() for g in (gpus or os.environ.get("CUDA_VISIBLE_DEVICES", "")).split(",") if g.strip()]
     if gpus:
         label = os.path.basename(argv[0])
         if "--model" in argv[:-1]:
             label = os.path.basename(argv[argv.index("--model") + 1])
         try:
+            if model_id:
+                check_manual(model_id)
             check_leases(gpus, label)
             preflight(gpus, label)
         except SystemExit:

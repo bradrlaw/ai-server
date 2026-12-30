@@ -1,0 +1,14 @@
+# Mode overlay: manual (ADR-0060)
+# Each card runs only the model the owner put on it, or nothing. The choice lives in
+# var/llama-swap-mode/manual.json, not here:
+#   scripts/llama-swap-mode.py load <model> | unload <gpu> | cards
+# `manual: true` makes the renderer drop every ttl, empty the startup preload, and let all models
+# run side by side in the matrix. Nothing is evicted by a request; scripts/gpu-preflight.py refuses
+# models that aren't assigned, so two can't end up on one card.
+name: manual
+label: "Manual (you pick each GPU's model)"
+description: >
+  Each GPU keeps the model you load on it, or stays empty, until you change it or switch mode.
+  Requests for any other model fail. Starts with whatever was loaded before.
+manual: true
+overrides: {}
