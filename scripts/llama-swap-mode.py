@@ -362,7 +362,9 @@ def _empty_cards(gpus: set[str], keep: str | None = None, wait: float = 60.0) ->
     for model in gone:
         gpu_lease._http("POST", f"/api/models/unload/{model}", timeout=60)
     deadline = time.monotonic() + wait
-    while gone and time.monotonic() < deadline and _swap_pids(gpus):
+    # A client may ask for `keep` meanwhile; then it is loading already and there's nothing to wait for.
+    while (gone and time.monotonic() < deadline and _swap_pids(gpus)
+           and not (keep and keep in _running())):
         time.sleep(0.5)
     return gone
 
@@ -453,6 +455,10 @@ def set_mode(mode: str, warm: bool = True) -> dict:
     if warm:
         for model in warm_models:
             warmed[model] = _warm(model)
+            if manual and not warmed[model]:
+                # The old process can still be stopping after the reload; "keeps what's loaded" needs a retry.
+                time.sleep(5)
+                warmed[model] = _warm(model)
     return {
         **({"cards": manual_mode.cards()} if manual else {}),
         "mode": spec["name"],
