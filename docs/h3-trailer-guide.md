@@ -83,6 +83,8 @@ The krea-start-frame skill writes the prompts from your script and makes such pi
 - **One shot:** about 10 s at most. Unbroken takes are tested up to three clips (10.8 s); longer ones may drift.
 - **Whole video:** no fixed limit. The longest so far is about a minute.
 - **Time on one card:** about 7-10 min per shot of up to 6 s. A 2 min trailer is 20-25 shots, 2-2.5 h. `--both` halves it.
+- **Quicker:** say "use fast mode" for 25-30 % less render time. Good for drafts and talking shots, weaker for fast
+  action. It gives a different take, so don't switch it on for shots you already like.
 - **Upscale to double size:** about 15 min more per 5 s shot.
 
 ## Aspect ratio
